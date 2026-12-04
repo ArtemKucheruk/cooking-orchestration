@@ -1,0 +1,16 @@
+canonical_name,aliases,g_per_ml,source
+water,maji,1.00,physics
+coconut milk,tui la nazi,1.02,King Arthur ingredient weight chart (241 g per US cup)
+vegetable oil,oil,0.92,physical density of oil
+ghee,,0.91,density of melted ghee
+butter,,0.96,King Arthur ingredient weight chart (113 g per 1/2 US cup)
+wheat flour,flour; all-purpose flour; plain flour; bloem; farine,0.50,"King Arthur ingredient weight chart (120 g per US cup), rounded"
+sugar,white sugar; suiker; sucre,0.84,King Arthur ingredient weight chart (198 g per US cup)
+basmati rice,rice; mchele; wali,0.84,"King Arthur ingredient weight chart (long grain rice, 99 g per 1/2 US cup)"
+white maize flour,maize flour; unga wa mahindi; maize meal,0.58,"King Arthur ingredient weight chart (whole cornmeal, 138 g per US cup); Kenyan unga may differ"
+polenta,,0.69,"King Arthur ingredient weight chart (coarse cornmeal, 163 g per US cup)"
+salt,chumvi,1.20,"King Arthur ingredient weight chart (table salt, 18 g per tbsp); 1 tsp = 6 g"
+instant yeast,yeast,0.60,King Arthur ingredient weight chart (9 g per tbsp); 1 tsp = 3 g
+kidney beans,maharagwe,0.78,"USDA household measure (184 g per US cup), to verify"
+dried maize,mahindi,0.70,"USDA household measure (about 166 g per US cup), to verify"
+ground spices,cumin; turmeric; cardamom; black pepper,0.50,"average of ground cumin, turmeric, pepper, cardamom (1 tsp about 2.5 g), to verify"
