@@ -19,10 +19,12 @@ source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env              # add your Groq key
 python -m app.agent.graph "How do I make potato pancakes?"
-python -m app.evaluation.run_eval
+python -m app.evaluation.questions   # check the test questions
+python -m app.evaluation.run_eval    # score the agent; --mock, --label "C3 sections"
 python -m app.retrieval.build_index
 python -m app.mcp_server.server   # MCP server on :8000/mcp
 streamlit run app/ui/app.py
+python -m pytest tests
 ```
 Everything returns **fake data** for now. Each part swaps its fake for the real thing and keeps the shapes in `app/contracts.py`.
 

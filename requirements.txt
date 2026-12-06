@@ -2,6 +2,8 @@
 streamlit
 fastmcp
 python-dotenv
+pyyaml        # the UI reads the recipe files
+pytest        # tests/ (python -m pytest tests)
 
 # Round 1 (uncomment when your part needs it)
 # llama-index

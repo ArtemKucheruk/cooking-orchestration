@@ -1,48 +1,91 @@
-"""Runs every test question through the agent and saves the results.
+"""Runs every test question through the agent, scores each step and saves the results.
 
-    python -m app.evaluation.run_eval
+    python -m app.evaluation.run_eval                        # the agent in app/agent/graph.py
+    python -m app.evaluation.run_eval --mock                 # the UI's mock agent, to try the scoring
+    python -m app.evaluation.run_eval --label "C3 sections"  # name the run, e.g. a chunking strategy
 
-Checks routing and retrieval hits first (no LLM, saves Groq quota).
-Round 2 (owner: eval pair): Ragas Context Precision, Context Recall, Faithfulness + failure log.
+Checks the questions first (app/evaluation/questions.py), then scores routing, retrieval
+(hit@k and MRR), tool calls and numbers in the answer, plus tokens and latency, without
+an LLM (no Groq quota). Saves results/eval_<time>.csv (one row per question) and a
+summary .json next to it, so runs can be compared (chunking strategies, reranker on/off).
+Round 2: Ragas Context Precision, Context Recall, Faithfulness on top.
 """
 
+import argparse
 import csv
 import json
+import sys
 from datetime import datetime
-from pathlib import Path
 
-from app.agent.graph import agent
+from app.evaluation.questions import ROOT, check
+from app.evaluation.scoring import error_row, score, summarise
 
-ROOT = Path(__file__).resolve().parents[2]
-QUESTIONS = ROOT / "data" / "eval" / "questions.jsonl"
 RESULTS_DIR = ROOT / "results"
+COLUMNS = ["id", "question", "expected_route", "route", "route_ok", "hit", "hit_rank", "reciprocal_rank",
+           "expected_tools", "called_tools", "tools_ok", "numbers_ok", "failed_at", "chunks",
+           "prompt_tokens", "completion_tokens", "latency_ms", "ttft_ms", "model", "answer", "error"]
+
+
+def report(summary: dict) -> str:
+    def part(pair: tuple[int, int]) -> str:
+        ok, n = pair
+        return f"{ok}/{n} ({ok / n:.0%})" if n else "not measured"
+
+    mrr = f"   MRR {summary['mrr']:.2f}" if summary["mrr"] is not None else ""
+    latency = f"{summary['avg_latency_ms']:.0f} ms" if summary["avg_latency_ms"] is not None else "–"
+    ttft = f"{summary['avg_ttft_ms']:.0f} ms" if summary["avg_ttft_ms"] is not None else "–"
+    failed = ", ".join(f"{step} {n}" for step, n in summary["failed_at"].items()) or "none"
+    return "\n".join([
+        f"{summary['questions']} questions · {summary['label'] or 'no label'} · {summary['agent']} · model {summary['model']}",
+        f"  Routing     {part(summary['routing'])}",
+        f"  Hit@{summary['k']:<7} {part(summary['hit'])}{mrr}",
+        f"  Tools       {part(summary['tools'])}",
+        f"  Numbers     {part(summary['numbers'])}",
+        f"  Tokens      {summary['prompt_tokens']:,} prompt + {summary['completion_tokens']:,} output",
+        f"  Latency     {latency} average · first token {ttft}",
+        f"  Failed at   {failed}",
+    ])
 
 
 def main() -> None:
-    questions = [json.loads(line) for line in QUESTIONS.read_text().splitlines() if line.strip()]
+    parser = argparse.ArgumentParser(description="Score the agent on our test questions.")
+    parser.add_argument("--mock", action="store_true", help="use the UI's mock agent instead of the real one")
+    parser.add_argument("--label", default="", help="a name for this run, e.g. the chunking strategy")
+    args = parser.parse_args()
+
+    questions, errors, warnings = check()
+    if errors:
+        print("Fix the questions first (python -m app.evaluation.questions):")
+        print("\n".join(f"  {error}" for error in errors))
+        sys.exit(1)
+    for warning in warnings:
+        print(f"warning: {warning}")
+
+    if args.mock:
+        from app.ui.mock_agent import mock_agent as agent
+    else:
+        from app.agent.graph import agent
+
     rows = []
     for q in questions:
-        r = agent(q["question"])
-        hit = any(c["recipe_id"] == q["recipe_id"] and c["section"] == q["section"] for c in r["chunks"])
-        rows.append({
-            "id": q["id"],
-            "route_ok": r["route"] == q["expected_route"],
-            "retrieval_hit": hit if q["expected_route"] == "rag" else "",
-            "latency_ms": r["telemetry"]["latency_ms"],
-            "prompt_tokens": r["telemetry"]["prompt_tokens"],
-            "completion_tokens": r["telemetry"]["completion_tokens"],
-            "answer": r["answer"],
-        })
+        try:
+            rows.append(score(q, agent(q["question"])))
+        except Exception as error:  # keep going: one crash shouldn't hide the other scores
+            rows.append(error_row(q, error))
 
     RESULTS_DIR.mkdir(exist_ok=True)
-    out = RESULTS_DIR / f"eval_{datetime.now():%Y%m%d_%H%M%S}.csv"
-    with out.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=rows[0].keys())
-        w.writeheader()
-        w.writerows(rows)
+    stamp = datetime.now()
+    out = RESULTS_DIR / f"eval_{stamp:%Y%m%d_%H%M%S}.csv"
+    with out.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
 
-    route_acc = sum(r["route_ok"] for r in rows) / len(rows)
-    print(f"{len(rows)} questions, routing accuracy {route_acc:.0%}, saved {out.relative_to(ROOT)}")
+    summary = summarise(rows) | {"label": args.label, "agent": "mock agent" if args.mock else "agent",
+                                 "time": stamp.isoformat(timespec="seconds"), "rows": out.name}
+    out.with_suffix(".json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(report(summary))
+    print(f"Saved {out.relative_to(ROOT)} and {out.with_suffix('.json').name}")
 
 
 if __name__ == "__main__":
