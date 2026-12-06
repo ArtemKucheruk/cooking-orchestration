@@ -8,8 +8,8 @@ python-dotenv
 # llama-index-vector-stores-chroma
 # llama-index-embeddings-huggingface
 # chromadb
-# langgraph
-# langchain-groq
+langgraph
+langchain-groq
 # langchain-mcp-adapters
 
 # Round 2
