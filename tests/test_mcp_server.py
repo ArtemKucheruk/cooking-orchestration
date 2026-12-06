@@ -32,6 +32,9 @@ from app.mcp_server.tools import convert_units, find_substitute, get_pantry, sca
         (1, "tin", "cup", "coconut milk", 1.6),
         (0, "g", "kg", None, 0),
         (1, "ml", "l", None, 0.001),                   # small numbers don't become 0
+        (4, "piece", "g", "potato", 600),              # Artem's borshch
+        (8, "piece", "g", "matoke", 960),              # alias of green banana, Ryan's matoke
+        (2, "piece", "g", "bay leaf", 0.4),
     ],
 )
 def test_convert(amount, from_unit, to_unit, ingredient, expected):
@@ -50,6 +53,8 @@ def test_convert_accepts_other_spellings():
         ((float("nan"), "g", "kg"), "0 or more"),
         ((1, "bucket", "g"), "Unknown unit 'bucket'"),
         ((2, "glasses", "ml"), "choose one of: kenyan glass, faceted glass"),
+        ((1, "spoon", "ml"), "choose one of: tsp, tbsp"),
+        ((2, "spoons", "g", "sugar"), "choose one of: tsp, tbsp"),
         ((1, "cup", "g"), "give the ingredient"),
         ((1, "piece", "g"), "give the ingredient"),
         ((1, "cup", "g", "chocolate"), "weight of 'chocolate'"),    # never guess a weight
@@ -82,6 +87,8 @@ def test_scale_keeps_exact_number_and_adds_note():
 
 def test_scale_no_note_for_measured_units():
     assert "note" not in scale_recipe([{"amount": 1, "unit": "tbsp", "name": "paprika"}], 4, 2)[0]
+    # "spoon" can't be converted (tsp or tbsp?), but half a spoon is still fine to measure
+    assert "note" not in scale_recipe([{"amount": 1, "unit": "spoon", "name": "salt"}], 4, 2)[0]
 
 
 def test_scale_works_for_units_we_do_not_know():
@@ -147,6 +154,12 @@ def test_no_name_twice(filename, column):
     with (tools.DATA_DIR / filename).open(encoding="utf-8", newline="") as f:
         names = [name for row in csv.DictReader(f) for name in set(tools._names(row, column))]
     assert sorted(names) == sorted(set(names))
+
+
+def test_no_piece_twice():
+    with (tools.DATA_DIR / "piece-weights.csv").open(encoding="utf-8", newline="") as f:
+        keys = [(row["unit"], name) for row in csv.DictReader(f) for name in set(tools._names(row, "canonical_name"))]
+    assert sorted(keys) == sorted(set(keys))
 
 
 # --- through MCP, like the agent does it ---

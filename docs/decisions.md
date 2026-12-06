@@ -27,9 +27,9 @@ Keep it short: one entry is a few lines, not an essay.
 - Status: needs a team OK on WhatsApp before round 1.
 
 ### D3: MCP tables and output shapes (2026-12-06, Ivayla, proposal)
-- Decision: units live in `data/units.csv` (new `aliases` column), counted units like "1 onion" in a new `data/piece-weights.csv`, and a cup is 250 ml (was 240 in the skeleton). `scale_recipe` may add an optional `note` to an ingredient ("Not a whole number: use 1 or 2."). `pantry://inventory` returns JSON items `{amount, unit, name}` instead of a list of names.
-- Why: a counted unit needs a weight per ingredient, not one size for everything; the note keeps the exact maths but tells the cook what to do; the agent needs amounts to know if there is enough at home.
-- Rejected: rounding 1.5 eggs automatically, because it hides the real amount; guessing unknown weights, because a wrong answer that looks right is worse than an error.
-- Evidence: `tests/test_mcp_server.py` (45 tests); all of Ivayla's and Ryan's ingredient lines scale.
+- Decision: units live in `data/units.csv` (new `aliases` column), counted units like "1 onion" in a new `data/piece-weights.csv` (also with `aliases`), and a cup is 250 ml (was 240 in the skeleton). A plain "glass" or "spoon" gives an error that asks which one is meant. `scale_recipe` returns `ScaledIngredient` (new in `app/contracts.py`): an `Ingredient` with an optional `note` ("Not a whole number: use 1 or 2."). `pantry://inventory` returns JSON items `{amount, unit, name}` instead of a list of names. `requirements.txt` pins `mcp<2`.
+- Why: a counted unit needs a weight per ingredient, not one size for everything; the note keeps the exact maths but tells the cook what to do; the agent needs amounts to know if there is enough at home. `langchain-mcp-adapters` 0.3.2 fails to import with mcp 2.x (found by Artem in the review of PR #4).
+- Rejected: rounding 1.5 eggs automatically, because it hides the real amount; guessing unknown weights, because a wrong answer that looks right is worse than an error; one size for "spoon", because a teaspoon is 5 ml and a tablespoon 15 ml.
+- Evidence: `tests/test_mcp_server.py` (51 tests); all 288 ingredient lines in the recipes on main scale and convert to g or ml.
 - For the agent: a failed tool call comes back with `status == "error"`, not an exception. Read the pantry with `get_resources`.
 - Status: needs a team OK.

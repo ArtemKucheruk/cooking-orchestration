@@ -14,15 +14,9 @@ import csv
 import math
 from pathlib import Path
 
-from app.contracts import Amount, Ingredient, Substitute
+from app.contracts import Amount, Ingredient, ScaledIngredient, Substitute
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
-
-
-class ScaledIngredient(Ingredient, total=False):
-    """An Ingredient, plus a note when the amount is not a whole number of pieces."""
-
-    note: str
 
 
 def _clean(text: str) -> str:
@@ -47,9 +41,11 @@ _UNITS = {row["unit"]: (float(row["amount"]), row["base"]) for row in _read("uni
 _G_PER_ML = {
     name: float(row["g_per_ml"]) for row in _read("ingredient-weights.csv") for name in _names(row, "canonical_name")
 }
-# ("clove", "garlic") -> (5.0, "g")
+# ("clove", "garlic") -> (5.0, "g"), also under each alias: ("piece", "matoke")
 _PIECES = {
-    (row["unit"], row["canonical_name"]): (float(row["amount"]), row["base"]) for row in _read("piece-weights.csv")
+    (row["unit"], name): (float(row["amount"]), row["base"])
+    for row in _read("piece-weights.csv")
+    for name in _names(row, "canonical_name")
 }
 _PIECE_UNITS = {unit for unit, _ in _PIECES}
 # "sirene" -> {"substitute": "feta", "store": "Aldi, ...", "note": "drier ..."}
@@ -66,6 +62,14 @@ def _spellings(text: str) -> list[str]:
     return [text] + [text[: -len(end)] for end in ("s", "es") if text.endswith(end)]
 
 
+def _sizes_to_choose(name: str) -> list[str]:
+    """Units whose name ends with this word: "glass" -> kenyan glass, faceted glass; "spoon" -> tsp, tbsp."""
+    if len(name) < 4:  # a short ending like "l" or "ter" would match too much
+        return []
+    found = [unit for other, unit in _UNIT_NAMES.items() if other != name and other.endswith(name)]
+    return list(dict.fromkeys(found))  # each unit once, in table order
+
+
 def _find_unit(unit: str) -> str:
     """The unit name used in our tables."""
     for name in _spellings(unit):
@@ -73,8 +77,9 @@ def _find_unit(unit: str) -> str:
             return _UNIT_NAMES[name]
         if name in _PIECE_UNITS:
             return name
-        # "glass" alone: a Kenyan glass is 250 ml, a Ukrainian one 200 ml, so ask instead of guessing
-        options = [u for u in _UNITS if u.endswith(f" {name}")]
+        # "glass" alone: a Kenyan glass is 250 ml, a Ukrainian one 200 ml, so ask instead of guessing.
+        # Same for "spoon": a teaspoon is 5 ml, a tablespoon 15 ml.
+        options = _sizes_to_choose(name)
         if options:
             raise ValueError(f"'{unit}' has no fixed size. Please choose one of: {', '.join(options)}.")
     known = ", ".join([*_UNITS, *sorted(_PIECE_UNITS)])
@@ -134,7 +139,7 @@ def convert_units(amount: float, from_unit: str, to_unit: str, ingredient: str |
 
 def _is_measured(unit: str) -> bool:
     """True for g, ml, cups and so on. False for things you count, like pieces."""
-    return any(name in _UNIT_NAMES for name in _spellings(unit))
+    return any(name in _UNIT_NAMES or _sizes_to_choose(name) for name in _spellings(unit))
 
 
 def scale_recipe(ingredients: list[Ingredient], from_servings: int, to_servings: int) -> list[ScaledIngredient]:

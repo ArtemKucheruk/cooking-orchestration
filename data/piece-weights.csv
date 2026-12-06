@@ -1,18 +1,23 @@
-unit,canonical_name,amount,base,note
-clove,garlic,5,g,approx.
-thumb,ginger,15,g,"approx., a piece about 3 cm long"
-piece,onion,150,g,"medium, approx."
-piece,tomato,120,g,"medium, approx."
-piece,green chilli,5,g,approx.
-piece,lime,30,ml,"juice of one lime, approx."
-piece,lemon,45,ml,"juice of one lemon, approx."
-bunch,coriander leaves,30,g,approx.
-handful,coriander leaves,10,g,approx.
-piece,green banana,120,g,"matoke, peeled, approx."
-piece,tilapia,500,g,"whole fish, approx."
-tin,coconut milk,400,ml,
-piece,egg,50,g,"medium, without shell, approx., to verify"
-piece,carrot,70,g,"medium, approx., to verify"
-piece,red pepper,150,g,"approx., to verify"
-piece,green pepper,120,g,"approx., to verify"
-slice,white bread,30,g,"approx., to verify"
+unit,canonical_name,aliases,amount,base,note
+clove,garlic,,5,g,approx.
+thumb,ginger,,15,g,"approx., a piece about 3 cm long"
+piece,onion,,150,g,"medium, approx."
+piece,tomato,,120,g,"medium, approx."
+piece,green chilli,,5,g,approx.
+piece,lime,,30,ml,"juice of one lime, approx."
+piece,lemon,,45,ml,"juice of one lemon, approx."
+bunch,coriander leaves,,30,g,approx.
+handful,coriander leaves,,10,g,approx.
+piece,green banana,matoke; green cooking banana,120,g,"matoke, peeled, approx."
+piece,tilapia,,500,g,"whole fish, approx."
+tin,coconut milk,,400,ml,
+piece,egg,,50,g,"medium, without shell, approx., to verify"
+piece,carrot,,70,g,"medium, approx., to verify"
+piece,red pepper,,150,g,"approx., to verify"
+piece,green pepper,,120,g,"approx., to verify"
+slice,white bread,,30,g,"approx., to verify"
+piece,potato,,150,g,"medium, approx., to verify"
+piece,beetroot,buriak,150,g,"medium, raw, approx., to verify"
+piece,white cabbage,cabbage,1500,g,"one medium head, approx., to verify"
+piece,pickled cucumber,dill pickle,60,g,"medium, approx., to verify"
+piece,bay leaf,,0.2,g,"dried, approx., to verify"
