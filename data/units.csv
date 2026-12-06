@@ -1,24 +1,14 @@
-unit,kind,amount,base,note
-ml,volume,1,ml,
-l,volume,1000,ml,
-tsp,volume,5,ml,teaspoon
-tbsp,volume,15,ml,tablespoon
-cup,volume,250,ml,metric cup
-kenyan glass,volume,250,ml,household estimate of a Kenyan drinking glass (glasses vary)
-faceted glass,volume,200,ml,"Ukrainian faceted glass (granchak), value from Artem"
-tea cup,volume,200,ml,"Bulgarian tea cup (chaena chasha), value from Ivayla"
-pinch,volume,0.3,ml,about 1/16 tsp
-tin coconut milk,volume,400,ml,
-g,mass,1,g,
-kg,mass,1000,g,
-clove garlic,count,5,g,approx.
-thumb ginger,count,15,g,"approx., a piece about 3 cm long"
-onion,count,150,g,"medium, approx."
-tomato,count,120,g,"medium, approx."
-green chilli,count,5,g,approx.
-lime,count,30,ml,"juice of one lime, approx."
-lemon,count,45,ml,"juice of one lemon, approx."
-bunch coriander,count,30,g,approx.
-handful coriander,count,10,g,approx.
-green banana (matoke),count,120,g,"peeled, approx."
-whole tilapia,count,500,g,approx.
+unit,aliases,kind,amount,base,note
+ml,milliliter; millilitre,volume,1,ml,
+cl,centiliter; centilitre,volume,10,ml,
+dl,deciliter; decilitre,volume,100,ml,
+l,liter; litre,volume,1000,ml,
+tsp,teaspoon,volume,5,ml,teaspoon
+tbsp,tablespoon,volume,15,ml,tablespoon
+cup,metric cup,volume,250,ml,metric cup
+kenyan glass,,volume,250,ml,household estimate of a Kenyan drinking glass (glasses vary)
+faceted glass,ukrainian glass; granchak,volume,200,ml,"Ukrainian faceted glass (granchak), value from Artem"
+tea cup,teacup; bulgarian tea cup; chaena chasha; чаена чаша,volume,200,ml,"Bulgarian tea cup (chaena chasha), value from Ivayla"
+pinch,,volume,0.3,ml,about 1/16 tsp
+g,gram; gr,mass,1,g,
+kg,kilogram; kilo,mass,1000,g,
