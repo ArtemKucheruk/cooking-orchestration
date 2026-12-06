@@ -37,4 +37,4 @@ Roasted buckwheat cooked loose and mixed with fried mushrooms and onion. The eve
 - The ratio is 1 glass of buckwheat to 2 glasses of water. Do not stir while it cooks, or it turns to porridge.
 - A Ukrainian faceted glass (hranchak) is 200 ml when filled to the rim line.
 - In Belgium: buckwheat is "boekweit" / "sarrasin", often sold raw (green) in organic shops. Raw buckwheat tastes different: roast it in a dry pan for 5 minutes until brown and nutty. Roasted buckwheat is sold in Polish and Eastern European shops (to verify).
-- My note: TODO
+- My note: For loose, crumbly hrechka, heat the rinsed and drained buckwheat in the dry pot for 2 minutes before adding the water.

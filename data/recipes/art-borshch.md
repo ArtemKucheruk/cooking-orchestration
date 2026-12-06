@@ -50,4 +50,4 @@ The main Ukrainian soup: beef broth with beetroot, cabbage and potato, deep red 
 - Borshch tastes better the next day.
 - Not the same as green borshch (art-zelenyi-borshch): this one has beetroot, cabbage and meat.
 - In Belgium: for smetana use "zure room" / "crème aigre" (Delhaize, Boni at Colruyt) or crème fraîche, which is thicker and milder. Raw beetroot is harder to find than the pre-cooked vacuum packs ("rode biet gekookt"); markets have it (to verify). Pre-cooked beetroot also works: add it in step 7 only.
-- My note: TODO
+- My note: Skim the foam well in step 1 and keep the broth at a gentle simmer: a hard boil makes it cloudy.

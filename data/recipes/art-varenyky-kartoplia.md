@@ -46,4 +46,4 @@ Half-moon dumplings of thin dough filled with mashed potato and fried onion, boi
 - A Ukrainian faceted glass (hranchak) is 200 ml when filled to the rim line.
 - Not the same as cherry varenyky (art-varenyky-vyshni): those are a dessert with egg in the dough.
 - In Belgium: floury potatoes are "bloemige aardappelen" / "pommes de terre farineuses" (e.g. Bintje).
-- My note: TODO
+- My note: Leftover boiled varenyky are great the next day: fry them in a pan with onion until crispy.

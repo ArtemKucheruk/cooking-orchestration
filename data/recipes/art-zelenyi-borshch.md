@@ -42,4 +42,4 @@ A spring soup, sour from fresh sorrel, with potato and chopped boiled egg. Light
 - No vinegar or lemon needed: the sorrel gives the sour taste.
 - Not the same as red borshch (art-borshch): no beetroot, no cabbage, no meat in this version.
 - In Belgium: sorrel is "zuring" / "oseille". It is rare in supermarkets; try markets or grow it in a pot (to verify). Fallback: the same amount of spinach plus 2 tbsp lemon juice. For smetana use "zure room" or crème fraîche.
-- My note: TODO
+- My note: If there will be leftovers, put the chopped egg in each plate instead of the pot. Reheated in the soup it turns rubbery.

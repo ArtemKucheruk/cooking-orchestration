@@ -43,4 +43,4 @@ Juicy fried patties of minced pork and beef with bread soaked in milk. Everyday 
 - The bread in milk and the grated onion keep them juicy. More egg does not help: it makes them hard.
 - Throwing the mince makes it stick together, so the patties do not fall apart.
 - In Belgium: mixed mince is "gemengd gehakt" / "haché porc et bœuf" in every supermarket.
-- My note: TODO
+- My note: They are done when the juice that runs out is clear, not pink. Cut the thickest one open the first time to check.

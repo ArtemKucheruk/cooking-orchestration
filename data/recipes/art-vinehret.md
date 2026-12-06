@@ -41,4 +41,4 @@ A cold salad of cooked beetroot, potato and carrot with pickles, sauerkraut and 
 - Pre-cooked vacuum beetroot saves the 50 minutes.
 - Same beetroot base as borshch (art-borshch), but this is a cold salad.
 - In Belgium: most "augurken" are sweet-sour; look for salty Polish dill pickles ("ogórki kiszone") in Polish shops (to verify). Sauerkraut is "zuurkool" / "choucroute", raw, not the cooked dish. Unrefined sunflower oil smells of seeds, that is the taste; organic shops or Eastern European shops (to verify).
-- My note: TODO
+- My note: Squeeze the sauerkraut lightly before adding it. Too much brine makes the salad watery and too sour.

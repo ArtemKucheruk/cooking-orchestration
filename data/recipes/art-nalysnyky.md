@@ -43,4 +43,4 @@ Thin crepes folded around sweet farmer's cheese with raisins. Breakfast or a swe
 - Not the same as syrnyky (art-syrnyky): those are thick pancakes made of the tvorog itself.
 - A Ukrainian faceted glass (hranchak) is 200 ml when filled to the rim line.
 - In Belgium: for tvorog use drained "volle kwark" or "plattekaas", as in art-syrnyky. For smetana use "zure room" or crème fraîche.
-- My note: TODO
+- My note: If the kwark is not drained well, use only 1 tbsp smetana in the filling, or the envelopes leak in the pan.

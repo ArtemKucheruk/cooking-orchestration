@@ -41,4 +41,4 @@ Summer dumplings filled with sour cherries and sugar, served with smetana and th
 - Same idea as potato varenyky (art-varenyky-kartoplia), but the dough has egg and they boil shorter.
 - A Ukrainian faceted glass (hranchak) is 200 ml when filled to the rim line.
 - In Belgium: sour cherries are "krieken" / "griottes", sold in jars ("krieken op sap"); drain them well (to verify). Sweet cherries work too, with a little lemon juice. For smetana use "zure room" or crème fraîche.
-- My note: TODO
+- My note: No cherry pitter? Push the stone out with a hairpin or a clean paper clip. It is quicker than a knife and the cherry stays whole.

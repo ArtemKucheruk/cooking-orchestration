@@ -39,4 +39,4 @@ Small thick pancakes of dry farmer's cheese (syr / tvorog), golden outside and s
 - Too much heat burns the outside while the inside stays raw.
 - Not the same as nalysnyky (art-nalysnyky): those are thin crepes with tvorog inside.
 - In Belgium: for tvorog use "volle kwark" (Albert Heijn and others) or "plattekaas" / "fromage frais". Both are wetter: hang them in a cloth or coffee filter for 2 to 3 hours, or overnight. Polish shops sell "twaróg", which is closest (to verify).
-- My note: TODO
+- My note: Let the dough rest for 10 minutes after adding the flour. The flour takes up the moisture and the syrnyky keep their shape in the pan.

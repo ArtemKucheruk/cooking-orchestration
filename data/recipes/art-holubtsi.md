@@ -46,4 +46,4 @@ Cabbage leaves rolled around minced meat and rice, slowly stewed in tomato sauce
 - Easier than boiling: freeze the whole cabbage overnight and let it thaw; the leaves come off soft.
 - A Ukrainian faceted glass (hranchak) is 200 ml when filled to the rim line.
 - In Belgium: "witte kool" / "chou blanc" works; savoy cabbage ("savooiekool") has softer leaves and rolls more easily. Mixed mince is sold as "gemengd gehakt" / "haché porc et bœuf". For smetana use "zure room" or crème fraîche.
-- My note: TODO
+- My note: Put a small plate upside down on the rolls before simmering. It keeps them under the sauce, so they do not unroll or dry out on top.
