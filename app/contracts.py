@@ -8,7 +8,7 @@ Signatures (the fakes live in each part's module):
 
     retrieve(query, filters=None, top_k=4)                      -> list[Chunk]
     convert_units(amount, from_unit, to_unit, ingredient=None)  -> Amount
-    scale_recipe(ingredients, from_servings, to_servings)       -> list[Ingredient]
+    scale_recipe(ingredients, from_servings, to_servings)       -> list[ScaledIngredient]
     find_substitute(ingredient)                                 -> list[Substitute]
     agent(question)                                             -> AgentResult
 """
@@ -46,6 +46,10 @@ class Ingredient(TypedDict):
     amount: float
     unit: str
     name: str
+
+
+class ScaledIngredient(Ingredient, total=False):
+    note: str              # only for counted things that aren't whole, e.g. "Not a whole number: use 1 or 2."
 
 
 class Substitute(TypedDict):
