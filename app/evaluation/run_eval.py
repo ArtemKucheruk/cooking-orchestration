@@ -3,6 +3,7 @@
     python -m app.evaluation.run_eval                        # the agent in app/agent/graph.py
     python -m app.evaluation.run_eval --mock                 # the UI's mock agent, to try the scoring
     python -m app.evaluation.run_eval --label "C3 sections"  # name the run, e.g. a chunking strategy
+    python -m app.evaluation.run_eval --pause 8              # seconds between questions (Groq free tier)
 
 Checks the questions first (app/evaluation/questions.py), then scores routing, retrieval
 (hit@k and MRR), tool calls and numbers in the answer, plus tokens and latency, without
@@ -15,6 +16,7 @@ import argparse
 import csv
 import json
 import sys
+import time
 from datetime import datetime
 
 from app.evaluation.questions import ROOT, check
@@ -51,7 +53,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Score the agent on our test questions.")
     parser.add_argument("--mock", action="store_true", help="use the UI's mock agent instead of the real one")
     parser.add_argument("--label", default="", help="a name for this run, e.g. the chunking strategy")
+    # Groq's free tier allows about 8,000 tokens a minute and one question costs about 700 (decision D4),
+    # so a pause keeps a full run under the limit. Not needed for the mock agent.
+    parser.add_argument("--pause", type=float, default=None,
+                        help="seconds to wait between questions (default 6, or 0 with --mock)")
     args = parser.parse_args()
+    pause = args.pause if args.pause is not None else (0 if args.mock else 6)
 
     questions, errors, warnings = check()
     if errors:
@@ -67,7 +74,10 @@ def main() -> None:
         from app.agent.graph import agent
 
     rows = []
-    for q in questions:
+    for n, q in enumerate(questions, start=1):
+        if n > 1 and pause:
+            time.sleep(pause)
+        print(f"[{n}/{len(questions)}] {q['id']}", flush=True)
         try:
             rows.append(score(q, agent(q["question"])))
         except Exception as error:  # keep going: one crash shouldn't hide the other scores

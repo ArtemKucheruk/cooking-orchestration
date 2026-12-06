@@ -23,7 +23,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # so `app` imports
 import streamlit as st
 import yaml
 
-from app.agent.graph import agent as live_agent
 from app.ui.mock_agent import EXAMPLES, mock_agent
 
 UI_DIR = Path(__file__).parent
@@ -156,7 +155,11 @@ def run_agent(question: str, source: str) -> dict | None:
     """Ask the (mock or live) agent and keep the answer in the history."""
     try:
         with st.spinner("Cooking up an answer…"):
-            result = mock_agent(question) if source == "Mock data" else live_agent(question)
+            if source == "Mock data":
+                result = mock_agent(question)
+            else:  # imported only here: the real agent connects to Groq when it loads (needs a key in .env)
+                from app.agent.graph import agent as live_agent
+                result = live_agent(question)
     except Exception as error:  # the live agent can fail (Groq, MCP server down)
         st.error(f"Something went wrong in the kitchen: {error}")
         return None

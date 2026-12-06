@@ -4,11 +4,12 @@ Each check is one step of the pipeline, so a failure shows where it broke:
 
     routing   did the question take the expected route (rag / tool / chat)?
     retrieval was the labelled recipe + section in the retrieved chunks? (hit@k, rank)
-    tool      were the expected MCP tools called?
-    answer    are the expected numbers in the answer? (exact match works for numbers)
+    tool      were the expected MCP tools called, without an error?
+    answer    for calculations (convert_units, scale_recipe): is the expected number in the answer?
 
-No LLM here, so it's free and gives the same result every run. Ragas (context
-precision, context recall, faithfulness) comes on top in round 2.
+Exact match only works for numbers a tool calculates ("375 g = 375 g"). Free-text answers
+can be right in other words, so they are judged by Ragas (faithfulness) in round 2.
+No LLM here, so it's free and gives the same result every run.
 """
 
 import re
@@ -17,6 +18,7 @@ from collections import Counter
 from app.contracts import AgentResult, TestQuestion
 
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+CALCULATING_TOOLS = {"convert_units", "scale_recipe"}
 
 
 def numbers(text: str) -> list[float]:
@@ -42,9 +44,10 @@ def score(q: TestQuestion, result: AgentResult) -> dict:
     labelled = q["expected_route"] == "rag" and bool(q["recipe_id"] and q["section"])
     rank = hit_rank(q, result) if labelled else None
     expected_tools = q.get("expected_tools") or []
-    called = [call["name"] for call in result["tool_calls"]]
-    tools_ok = set(expected_tools) <= set(called) if expected_tools else None
-    wanted, got = expected_numbers(q["expected_answer"]), numbers(result["answer"])
+    worked ={call["name"] for call in result["tool_calls"] if not call["error"]}  # an error is not a correct call
+    tools_ok = set(expected_tools) <= worked if expected_tools else None
+    wanted = expected_numbers(q["expected_answer"]) if CALCULATING_TOOLS & set(expected_tools) else []
+    got = numbers(result["answer"])
     numbers_ok = all(any(abs(w - g) < 1e-6 for g in got) for w in wanted) if wanted else None
 
     if not route_ok:
@@ -69,7 +72,7 @@ def score(q: TestQuestion, result: AgentResult) -> dict:
         "hit_rank": rank,
         "reciprocal_rank": (1 / rank if rank else 0.0) if labelled else None,
         "expected_tools": "; ".join(expected_tools),
-        "called_tools": "; ".join(called),
+        "called_tools": "; ".join(f'{c["name"]} (error)' if c["error"] else c["name"] for c in result["tool_calls"]),
         "tools_ok": tools_ok,
         "numbers_ok": numbers_ok,
         "failed_at": failed_at,
