@@ -6,7 +6,7 @@ plus an entry in docs/decisions.md.
 
 Signatures (the fakes live in each part's module):
 
-    retrieve(query, filters=None, top_k=4)                      -> list[Chunk]
+    retrieve(query, filters=None, top_k=2)                      -> list[Chunk]
     convert_units(amount, from_unit, to_unit, ingredient=None)  -> Amount
     scale_recipe(ingredients, from_servings, to_servings)       -> list[ScaledIngredient]
     find_substitute(ingredient)                                 -> list[Substitute]
@@ -19,12 +19,13 @@ from typing_extensions import TypedDict  # pydantic (LLM tool schemas) rejects t
 
 Route = Literal["rag", "tool", "chat"]
 Section = Literal["about", "ingredients", "steps", "notes"]
+ChunkSection = Literal["about", "ingredients", "steps", "notes", "all"]   # "all" = a whole-recipe chunk (D6)
 
 
 class Chunk(TypedDict):
     chunk_id: str          # changes between chunking strategies, never use it as a label
     recipe_id: str         # e.g. "dan-potato-pancakes"
-    section: Section
+    section: ChunkSection  # "all" now: one chunk = one whole recipe, so it holds every section (D6)
     title: str             # recipe title
     text: str
     score: float           # similarity, higher is better
