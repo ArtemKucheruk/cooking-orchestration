@@ -33,3 +33,19 @@ Keep it short: one entry is a few lines, not an essay.
 - Evidence: `tests/test_mcp_server.py` (51 tests); all 288 ingredient lines in the recipes on main scale and convert to g or ml.
 - For the agent: a failed tool call comes back with `status == "error"`, not an exception. Read the pantry with `get_resources`.
 - Status: needs a team OK.
+
+### D5: Adaptive top-k, chosen by the router (2026-12-07, Danylo, proposal)
+- Decision: the router labels each recipe question "one dish" or "several dishes". One dish -> top_k=1, several -> top_k=3. Until the router does this, `retrieve()` defaults to top_k=2. With D6 a chunk is a whole recipe, so k = number of recipes sent to the LLM.
+- Why: one fixed k is a compromise. Whole-recipe chunks, 11 labelled rag questions, no filters: k=1 found the right recipe 8/11 at ~1,850 characters sent, k=2 10/11 at ~3,600, k=4 10/11 at ~7,100. All three k=1 misses are "which dishes ..." questions (rya-q2, iva-q4, dan-q2); every one-dish question was found at k=1.
+- Rejected for now: one fixed k for every question, because it either misses list questions (k=1) or doubles the tokens of one-dish questions (k=2+). A score cut-off (B) and keyword rules (C) are kept for later, combined with A, one change at a time.
+- Evidence: `python -m app.retrieval.experiment` (2026-12-07). To measure in the full pipeline: run the eval with `--label "fixed k=2"` vs `--label "adaptive k"`.
+- Owners: router change = agent part (Ryan, round 2); cut-off = retrieval part (Ivayla, round 2); measuring = eval part (Artem, round 2).
+- Status: needs a team OK.
+
+### D6: One chunk = one whole recipe (2026-12-07, Danylo, proposal)
+- Decision: every recipe is one chunk: title, an overview line with the front-matter facts (origin, category, servings, time, vegetarian, vegan, allergens, other names), then About, Ingredients, Steps, Notes. Front-matter values are also metadata for filters (diet, time, one `has_<allergen>` flag per allergen). `Chunk.section` is `"all"` (new value in `contracts.py`).
+- Why: our recipes are small (median 1,760 characters, max 2,390, about 450 tokens), the size of one normal chunk. In the experiment, 1 whole recipe cost the same as 4 section chunks (~1,850 characters) and found the right recipe as often; at k=2 it found the right recipe 10/11 (MRR 0.82), better than any other strategy. The LLM always gets the complete recipe instead of loose pieces. The overview line is there because time, diet and allergens are not in the recipe text otherwise, so the LLM could not answer "which dishes are vegan and quick?".
+- Rejected: one chunk per section (A), because the four sections of one recipe compete and the right section was ranked first only 3/11 times (73% in top 4 at the same cost as C at k=1); fixed 128-token chunks (B), because they cut through meaning (82% at k=6) even though they are cheap; parent-child (D: search sections, send the recipe), because it only pays off with long documents (82% at k=4, ~4,000 characters).
+- Evidence: `python -m app.retrieval.experiment`, results in `results/chunking_*.csv` (2026-12-07). Only 11 labelled questions, so one question = 9 points: a direction, not proof. Ragas faithfulness still has to show that answers get better too.
+- Revisit if: recipes get much longer (then sections or parent-child win), or the corpus grows past ~50 recipes.
+- Status: needs a team OK (the `"all"` section changes the contract and one line in the eval's hit@k).

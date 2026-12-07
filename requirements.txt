@@ -6,10 +6,10 @@ python-dotenv
 pytest
 
 # Round 1 (uncomment when your part needs it)
-# llama-index
-# llama-index-vector-stores-chroma
-# llama-index-embeddings-huggingface
-# chromadb
+llama-index
+llama-index-vector-stores-chroma
+llama-index-embeddings-huggingface
+chromadb
 # langgraph
 # langchain-groq
 # langchain-mcp-adapters

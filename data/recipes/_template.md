@@ -1,5 +1,5 @@
 ---
-id: <first3letters>-<dish>      # e.g. dan-potato-pancakes, also the file name
+id: <first3letters>-<dish>      # e.g. art-syrnyky, also the file name
 title: <English title>
 home_name: ""                   # name in your home language
 author: <name>

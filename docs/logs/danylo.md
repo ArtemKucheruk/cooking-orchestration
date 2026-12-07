@@ -1,13 +1,19 @@
 # Danylo's log
 
 ## My part
-<!-- what I own, in 1-2 lines -->
+Round 1 (5-7 Dec): retrieval: turning our recipe files into chunks in a vector store, and `retrieve()` that the agent calls. Round 2: MCP, and I review the agent.
 
 ## Work log
 - 2026-11-27: set up the GenAI rules, the decision log and the personal log templates.
 
 ## My decisions
 - 2026-11-27: one log file per person instead of one shared log → the oral is individual, so each of us needs our own trail → rejected a shared log.
+- 2026-12-07: I add no new recipes → we already have 30 (10 Ukrainian, 10 Bulgarian, 10 Kenyan), which meets the 30-50 of the brief; 10 more Ukrainian ones would make it unbalanced, and I'm no expert in other cuisines, so they'd be AI-made and messy → rejected adding my 6 Portuguese AI drafts.
+- 2026-12-07: deleted the potato-pancake example recipe and its test question → it was only an example from the skeleton, we don't need it in the index.
+- 2026-12-07: adaptive k, option A (the router decides one dish or several dishes), written up as D5 (k=1 / k=3 after D6) → it seemed the most reliable option; later we can combine it with a score cut-off (B) and keyword rules (C), but everything has to be measured to see what performs better → rejected k=1 for simple questions after seeing it found the right section only 4/10 times.
+- 2026-12-07: chunking, for now one chunk per section (option A) → simple and convenient. Not final: this part is really important, so we have to be careful and run experiments on each option (sections, fixed size, whole recipe, parent-child) and combined ones before deciding.
+- 2026-12-07: chunking decided after the experiment: one chunk = one whole recipe (option C, Claude's recommendation), D6 → our recipes are small, and C found the right recipe most often at the same cost; section chunks compete with each other. Approved my 4 test questions (dan-q1 to dan-q4: allergens, several dishes, an unanswerable one). Kept the overview line, the title first, metadata out of the vector, one flag per allergen.
+- 2026-12-07, idea: answers must be short and personal, not "2 million characters of documentation". If the user doesn't say what food they have, their allergies or how much time, the assistant should find that out itself and then route to the right recipe. Open question: more sections in the recipes, so more questions get answered right?
 
 ## AI use
 - 2026-11-27, Claude Code: extracted the challenge brief and slides into one context file, brainstormed project concepts, drafted these rules and templates → kept the structure, the rules and wording still need team review → learned: write decisions down when they happen, not at the end.
@@ -18,6 +24,10 @@
 - 2026-12-04, Claude Code: explored UI looks; my idea of a terminal printing the chat as a receipt was built by Claude as two mock-ups (CSS and Three.js) → not chosen yet, demo answers only.
 - 2026-12-04, Claude Code: my 3D fridge idea (pantry you fill, door you open) built by Claude as a mock-up → not chosen yet, demo answers only.
 - 2026-12-04, Claude Code: wrote the project skeleton (folders, contracts.py, fake retrieve/agent/MCP tools, eval script, Streamlit page) from our work plan and tested that every command runs → fakes only, each pair replaces their part; the shapes in contracts.py still need a team OK.
+- 2026-12-04, Claude Code: checked the team's recipe files on Drive against the template, and drafted 6 Portuguese recipes (5 hard ones to test long multi-step answers) → marked source: ai-draft, not checked by a Portuguese cook; I review before they go to Drive.
+
+- 2026-12-07, Claude Code: explained the pipeline and the course terms, audited all recipes and test questions with a script, and wrote the retrieval code (`build_index.py`, `retriever.py`) before I had made the design choices → I'm now going through each choice to keep or change it; the decisions are mine and noted above.
+- 2026-12-07, Claude Code: wrote the chunking experiment (5 strategies × k=1/2/4/6), drafted my 4 test questions, switched the index to whole-recipe chunks after I picked C, wrote D5/D6 and the handover → I picked the strategy from the numbers and approved the questions; the code and the wording are Claude's.
 
 ## Problems and what I learned
 <!-- YYYY-MM-DD: what broke → cause → fix -->
