@@ -4,6 +4,7 @@ fastmcp
 mcp<2                     # langchain-mcp-adapters 0.3.2 fails to import with mcp 2.x
 python-dotenv
 pytest
+pyyaml                    # the UI reads the recipe files
 
 # Round 1 (uncomment when your part needs it)
 # llama-index
