@@ -40,6 +40,7 @@ Everything returns **fake data** for now. Each part swaps its fake for the real 
 - `docs/handovers/` → one note per part after round 1.
 
 ## Team rules
+- **Round 2: read the [watch list](docs/round2-watchlist.md) first** (people and AI assistants), and tick items when they're done.
 - [GenAI rules](GENAI.md): how we use and log AI
 - [Decision log](docs/decisions.md): team decisions and why
 - Personal logs: `docs/logs/<name>.md`
