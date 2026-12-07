@@ -18,7 +18,7 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env              # add your Groq key
-python -m app.agent.graph "How do I make potato pancakes?"
+python -m app.agent.graph "How do I make syrnyky?"
 python -m app.evaluation.questions   # check the test questions
 python -m app.evaluation.run_eval    # score the agent; --mock, --label "C3 sections"
 python -m app.retrieval.build_index
