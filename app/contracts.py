@@ -13,7 +13,9 @@ Signatures (the fakes live in each part's module):
     agent(question)                                             -> AgentResult
 """
 
-from typing import Literal, Optional, TypedDict
+from typing import Literal, Optional
+
+from typing_extensions import TypedDict  # pydantic (LLM tool schemas) rejects typing.TypedDict on Python < 3.12
 
 Route = Literal["rag", "tool", "chat"]
 Section = Literal["about", "ingredients", "steps", "notes"]

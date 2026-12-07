@@ -34,6 +34,12 @@ Keep it short: one entry is a few lines, not an essay.
 - For the agent: a failed tool call comes back with `status == "error"`, not an exception. Read the pantry with `get_resources`.
 - Status: needs a team OK.
 
+### D4: Groq model openai/gpt-oss-20b instead of llama-3.1-8b-instant (2026-12-06, Artem)
+- Decision: every LLM step (router, tool choice, answer) uses `openai/gpt-oss-20b`, set by `GROQ_MODEL` in `.env`, with temperature 0 and reasoning effort low.
+- Why: Groq shut down llama-3.1-8b-instant (and llama-3.3-70b) for the free tier on 16 Aug 2026; gpt-oss-20b is Groq's listed replacement. It supports strict JSON-schema output for the router and tool calling.
+- Rejected: qwen/qwen3.8-27b because it is a preview model that Groq can remove at short notice; gpt-oss-120b because it has the same free limits but is slower, keep it for later if answers are weak.
+- Evidence: our `/v1/models` call on 6 Dec lists no Llama chat models; console.groq.com/docs/deprecations. Free tier is about 30 requests/min and 8K tokens/min, one question costs about 700 tokens.
+
 ### D5: Adaptive top-k, chosen by the router (2026-12-07, Danylo, proposal)
 - Decision: the router labels each recipe question "one dish" or "several dishes". One dish -> top_k=1, several -> top_k=3. Until the router does this, `retrieve()` defaults to top_k=2. With D6 a chunk is a whole recipe, so k = number of recipes sent to the LLM.
 - Why: one fixed k is a compromise. Whole-recipe chunks, 11 labelled rag questions, no filters: k=1 found the right recipe 8/11 at ~1,850 characters sent, k=2 10/11 at ~3,600, k=4 10/11 at ~7,100. All three k=1 misses are "which dishes ..." questions (rya-q2, iva-q4, dan-q2); every one-dish question was found at k=1.
