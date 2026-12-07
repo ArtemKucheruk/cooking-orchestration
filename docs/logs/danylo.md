@@ -13,6 +13,7 @@ Round 1 (5-7 Dec): retrieval: turning our recipe files into chunks in a vector s
 - 2026-12-07: adaptive k, option A (the router decides one dish or several dishes), written up as D5 (k=1 / k=3 after D6) → it seemed the most reliable option; later we can combine it with a score cut-off (B) and keyword rules (C), but everything has to be measured to see what performs better → rejected k=1 for simple questions after seeing it found the right section only 4/10 times.
 - 2026-12-07: chunking, for now one chunk per section (option A) → simple and convenient. Not final: this part is really important, so we have to be careful and run experiments on each option (sections, fixed size, whole recipe, parent-child) and combined ones before deciding.
 - 2026-12-07: chunking decided after the experiment: one chunk = one whole recipe (option C, Claude's recommendation), D6 → our recipes are small, and C found the right recipe most often at the same cost; section chunks compete with each other. Approved my 4 test questions (dan-q1 to dan-q4: allergens, several dishes, an unanswerable one). Kept the overview line, the title first, metadata out of the vector, one flag per allergen.
+- 2026-12-07: reviewed Artem's 10 Ukrainian recipes as a Ukrainian → all fine. Steps (5-8) and seasonings (salt, pepper, bay leaf, garlic, dill) are light but typical for home cooking; borshch's "milk" tag is the smetana (EU name for the allergen, lactose included).
 - 2026-12-07, idea: answers must be short and personal, not "2 million characters of documentation". If the user doesn't say what food they have, their allergies or how much time, the assistant should find that out itself and then route to the right recipe. Open question: more sections in the recipes, so more questions get answered right?
 
 ## AI use
@@ -28,6 +29,7 @@ Round 1 (5-7 Dec): retrieval: turning our recipe files into chunks in a vector s
 
 - 2026-12-07, Claude Code: explained the pipeline and the course terms, audited all recipes and test questions with a script, and wrote the retrieval code (`build_index.py`, `retriever.py`) before I had made the design choices → I'm now going through each choice to keep or change it; the decisions are mine and noted above.
 - 2026-12-07, Claude Code: wrote the chunking experiment (5 strategies × k=1/2/4/6), drafted my 4 test questions, switched the index to whole-recipe chunks after I picked C, wrote D5/D6 and the handover → I picked the strategy from the numbers and approved the questions; the code and the wording are Claude's.
+- 2026-12-07, Claude Code: merged #7 + #8 + #9 locally, ran the real agent on all 21 questions, diagnosed the 5 failures and posted them on PR #9 for the team → I chose to share them with everyone; the banitsa filter bug is my example of a router failure, not retrieval.
 
 ## Problems and what I learned
 <!-- YYYY-MM-DD: what broke → cause → fix -->
