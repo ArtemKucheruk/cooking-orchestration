@@ -16,5 +16,5 @@ langchain-groq
 # langchain-mcp-adapters
 
 # Round 2
-# ragas
+ragas>=0.4,<0.5          # eval: metrics.collections API (0.3 and older differ)
 # sentence-transformers   # cross-encoder reranker

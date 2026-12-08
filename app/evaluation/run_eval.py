@@ -4,12 +4,13 @@
     python -m app.evaluation.run_eval --mock                 # the UI's mock agent, to try the scoring
     python -m app.evaluation.run_eval --label "C3 sections"  # name the run, e.g. a chunking strategy
     python -m app.evaluation.run_eval --pause 8              # seconds between questions (Groq free tier)
+    python -m app.evaluation.run_eval --ragas                # + Ragas (app/evaluation/judge.py), ~9K tokens a question
 
 Checks the questions first (app/evaluation/questions.py), then scores routing, retrieval
 (hit@k and MRR), tool calls and numbers in the answer, plus tokens and latency, without
-an LLM (no Groq quota). Saves results/eval_<time>.csv (one row per question) and a
-summary .json next to it, so runs can be compared (chunking strategies, reranker on/off).
-Round 2: Ragas Context Precision, Context Recall, Faithfulness on top.
+an LLM (no Groq quota). With --ragas an LLM judge adds Context Precision, Context Recall and
+Faithfulness after all questions are answered. Saves results/eval_<time>.csv (one row per
+question) and a summary .json next to it, so runs can be compared (chunking, reranker on/off).
 """
 
 import argparse
@@ -20,11 +21,11 @@ import time
 from datetime import datetime
 
 from app.evaluation.questions import ROOT, check
-from app.evaluation.scoring import error_row, score, summarise
+from app.evaluation.scoring import RAGAS, error_row, score, summarise
 
 RESULTS_DIR = ROOT / "results"
 COLUMNS = ["id", "question", "expected_route", "route", "route_ok", "hit", "hit_rank", "reciprocal_rank",
-           "expected_tools", "called_tools", "tools_ok", "numbers_ok", "failed_at", "chunks",
+           "expected_tools", "called_tools", "tools_ok", "numbers_ok", "failed_at", *RAGAS, "chunks",
            "prompt_tokens", "completion_tokens", "latency_ms", "ttft_ms", "model", "answer", "error"]
 
 
@@ -37,12 +38,15 @@ def report(summary: dict) -> str:
     latency = f"{summary['avg_latency_ms']:.0f} ms" if summary["avg_latency_ms"] is not None else "–"
     ttft = f"{summary['avg_ttft_ms']:.0f} ms" if summary["avg_ttft_ms"] is not None else "–"
     failed = ", ".join(f"{step} {n}" for step, n in summary["failed_at"].items()) or "none"
+    ragas = (" · ".join(f"{c.replace('_', ' ')} {summary[c]:.2f}" for c in RAGAS if summary[c] is not None)
+             + f"  ({summary['judged']} questions)") if summary["judged"] else "not run (--ragas)"
     return "\n".join([
         f"{summary['questions']} questions · {summary['label'] or 'no label'} · {summary['agent']} · model {summary['model']}",
         f"  Routing     {part(summary['routing'])}",
         f"  Hit@{summary['k']:<7} {part(summary['hit'])}{mrr}",
         f"  Tools       {part(summary['tools'])}",
         f"  Numbers     {part(summary['numbers'])}",
+        f"  Ragas       {ragas}",
         f"  Tokens      {summary['prompt_tokens']:,} prompt + {summary['completion_tokens']:,} output",
         f"  Latency     {latency} average · first token {ttft}",
         f"  Failed at   {failed}",
@@ -53,12 +57,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Score the agent on our test questions.")
     parser.add_argument("--mock", action="store_true", help="use the UI's mock agent instead of the real one")
     parser.add_argument("--label", default="", help="a name for this run, e.g. the chunking strategy")
-    # Groq's free tier allows about 8,000 tokens a minute and one question costs about 700 (decision D4),
-    # so a pause keeps a full run under the limit. Not needed for the mock agent.
+    # Groq's free tier allows about 8,000 tokens a minute (D4). A real question costs ~1,240 prompt tokens
+    # plus output over 3 LLM calls (Danylo, PR #8 review); 6 s went over the limit, 15 s ran clean.
     parser.add_argument("--pause", type=float, default=None,
-                        help="seconds to wait between questions (default 6, or 0 with --mock)")
+                        help="seconds to wait between questions (default 15, or 0 with --mock)")
+    parser.add_argument("--ragas", action="store_true",
+                        help="also judge context precision, context recall and faithfulness (uses Groq quota)")
     args = parser.parse_args()
-    pause = args.pause if args.pause is not None else (0 if args.mock else 6)
+    pause = args.pause if args.pause is not None else (0 if args.mock else 15)
 
     questions, errors, warnings = check()
     if errors:
@@ -73,15 +79,21 @@ def main() -> None:
     else:
         from app.agent.graph import agent
 
-    rows = []
+    rows, answered = [], []
     for n, q in enumerate(questions, start=1):
         if n > 1 and pause:
             time.sleep(pause)
         print(f"[{n}/{len(questions)}] {q['id']}", flush=True)
         try:
-            rows.append(score(q, agent(q["question"])))
+            result = agent(q["question"])
+            rows.append(score(q, result))
+            answered.append((q, result, rows[-1]))
         except Exception as error:  # keep going: one crash shouldn't hide the other scores
             rows.append(error_row(q, error))
+
+    if args.ragas:
+        from app.evaluation.judge import judge  # imports ragas only when asked
+        judge(answered)
 
     RESULTS_DIR.mkdir(exist_ok=True)
     stamp = datetime.now()
