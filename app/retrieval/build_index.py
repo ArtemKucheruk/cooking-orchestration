@@ -19,6 +19,8 @@ from llama_index.core import Document, Settings, StorageContext, VectorStoreInde
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.vector_stores.chroma import ChromaVectorStore
 
+from app.retrieval.allergens import EU14
+
 ROOT = Path(__file__).resolve().parents[2]
 RECIPES_DIR = ROOT / "data" / "recipes"
 CHROMA_DIR = ROOT / "chroma_db"
@@ -51,6 +53,10 @@ def parse_recipe(path: Path) -> tuple[dict, dict[str, str]]:
     sections = {name.lower(): text.strip() for name, text in found}
     if list(sections) != SECTIONS:
         raise ValueError(f"{path.name}: sections are {list(sections)}, expected {SECTIONS}")
+    # a typo like "nuts" in a recipe would make the allergen filter miss it, so only EU-14 names
+    wrong = [a for a in front.get("allergens") or [] if a not in EU14]
+    if wrong:
+        raise ValueError(f"{path.name}: allergens {wrong} are not EU-14 names ({', '.join(EU14)})")
     return front, sections
 
 

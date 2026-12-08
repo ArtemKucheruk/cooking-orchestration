@@ -17,4 +17,5 @@ langchain-groq
 
 # Round 2
 # ragas
-# sentence-transformers   # cross-encoder reranker
+sentence-transformers     # cross-encoder reranker (bge-reranker-base, ~1.1 GB download on first use)
+rank-bm25                 # keyword search for the hybrid switch in retriever.py
