@@ -65,10 +65,13 @@ Hand-check: rya-q1 (all 1.0), rya-q2 and dan-q3 (precision 0 despite rank 1), iv
 
 **Quota:** the judge costs ~9.2K tokens and 5 calls per question (smoke test, rya-q1), about 7× the agent. Groq free tier: 8K tokens/min, 1,000 requests/day (headers), and a daily token cap (likely 200K for gpt-oss-20b, not checked). One full `--ragas` run is ~150K tokens, so **about one Ragas run per day per key**. Plan the second set-up for tomorrow or on a teammate's key.
 
-### 4. Failure log
-- [ ] For every miss: question, expected, what came back, cause (routing / retrieval / generation). Start from `failed_at` plus low faithfulness
-- [ ] List questions over several recipes (rya-q2, art-q4, dan-q2, dan-q3): allow a list of recipe ids, or score from metadata. Decide and log it
+### 4. Failure log ✅ 8 Dec (rerun pending)
+- [x] [`failure-log.md`](failure-log.md): every miss of the 8 Dec runs with step, why, fix and owner. `python -m app.evaluation.failures [csv]` prints the full entries for any run (cause = first broken step, then Ragas recall < 1 → retrieval, faithfulness < 1 → generation)
+- [x] List questions: optional `recipe_ids`, all must be in the top k (D7, proposal). rya-q2, iva-q4, dan-q2, dan-q3 labelled; art-q4 got its section (one answer). New CSV columns `retrieved` and `missing`; 2 new tests, 67 pass
+- [ ] Rerun with the new labels (`run_eval --ragas`) and update `failure-log.md`: hit@k will drop, because k=2 can't hold 3–4 recipes. Needs Groq quota (see step 3)
 - [ ] A question that uses the pantry (with Ryan / Danylo once the agent reads `pantry://inventory`)
+
+Found while reading the answers: art-q4 calls sukuma wiki Ukrainian and dan-q2 calls two sides "main dishes" (generation errors the automatic cause doesn't show), and dan-q4 is a Ragas artefact. Details in the failure log.
 
 ### 5. UI
 - [ ] Test Live mode against the real agent; make it the default

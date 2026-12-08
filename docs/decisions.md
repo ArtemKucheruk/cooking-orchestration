@@ -55,3 +55,10 @@ Keep it short: one entry is a few lines, not an essay.
 - Evidence: `python -m app.retrieval.experiment`, results in `results/chunking_*.csv` (2026-12-07). Only 11 labelled questions, so one question = 9 points: a direction, not proof. Ragas faithfulness still has to show that answers get better too.
 - Revisit if: recipes get much longer (then sections or parent-child win), or the corpus grows past ~50 recipes.
 - Status: needs a team OK (the `"all"` section changes the contract and one line in the eval's hit@k).
+
+### D7: List questions name every recipe they need (2026-12-08, Artem, proposal)
+- Decision: a test question that needs several recipes ("which dishes are vegan?") gets `recipe_ids`, a list of every recipe the answer needs, next to `recipe_id` (the main one, which must be in the list). Hit@k for it = all of them in the top k; the rank and MRR still use `recipe_id`. Labelled now: rya-q2, iva-q4, dan-q2, dan-q3 (checked against the recipe front matter); art-q4 has one answer (hrechka), so it only got its missing section.
+- Why: with one `recipe_id` a list question counted as a hit when 1 of 4 dishes came back (dan-q3: hit at rank 1, answer names 1 of 3 dishes). Now hit@k shows that k=2 can't answer list questions, which is the case for D5.
+- Rejected: scoring list questions from the front matter, because it needs a second label format; leaving them unlabelled, because then hit@k says nothing about them and only Ragas recall does.
+- Evidence: `tests/test_evaluation.py` (a list question needs every recipe); `docs/failure-log.md`. `TestQuestion` in `contracts.py` is unchanged (`recipe_ids` is optional, like `expected_tools`), and `app/retrieval/experiment.py` still reads only `recipe_id`.
+- Status: needs a team OK.

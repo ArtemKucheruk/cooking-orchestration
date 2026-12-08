@@ -4,6 +4,8 @@ Each check is one step of the pipeline, so a failure shows where it broke:
 
     routing   did the question take the expected route (rag / tool / chat)?
     retrieval was the labelled recipe + section in the retrieved chunks? (hit@k, rank)
+              List questions ("which dishes are vegan?") name every recipe the answer needs in
+              recipe_ids: all of them must be in the top k. The rank stays the one of recipe_id.
     tool      were the expected MCP tools called, without an error?
     answer    for calculations (convert_units, scale_recipe): is the expected number in the answer?
 
@@ -46,6 +48,9 @@ def score(q: TestQuestion, result: AgentResult) -> dict:
     route_ok = result["route"] == q["expected_route"]
     labelled = q["expected_route"] == "rag" and bool(q["recipe_id"] and q["section"])
     rank = hit_rank(q, result) if labelled else None
+    retrieved = [chunk["recipe_id"] for chunk in result["chunks"]]
+    missing = [r for r in q.get("recipe_ids") or [] if r not in retrieved] if labelled else []
+    hit = rank is not None and not missing
     expected_tools = q.get("expected_tools") or []
     worked = {call["name"] for call in result["tool_calls"] if not call["error"]}  # an error is not a correct call
     errored = any(call["error"] for call in result["tool_calls"])
@@ -58,7 +63,7 @@ def score(q: TestQuestion, result: AgentResult) -> dict:
 
     if not route_ok:
         failed_at = "routing"
-    elif labelled and rank is None:
+    elif labelled and not hit:
         failed_at = "retrieval"
     elif tools_ok is False:
         failed_at = "tool"
@@ -74,9 +79,11 @@ def score(q: TestQuestion, result: AgentResult) -> dict:
         "expected_route": q["expected_route"],
         "route": result["route"],
         "route_ok": route_ok,
-        "hit": (rank is not None) if labelled else None,
+        "hit": hit if labelled else None,
         "hit_rank": rank,
         "reciprocal_rank": (1 / rank if rank else 0.0) if labelled else None,
+        "retrieved": "; ".join(retrieved),
+        "missing": "; ".join(missing),
         "expected_tools": "; ".join(expected_tools),
         "called_tools": "; ".join(f'{c["name"]} (error)' if c["error"] else c["name"] for c in result["tool_calls"]),
         "tools_ok": tools_ok,

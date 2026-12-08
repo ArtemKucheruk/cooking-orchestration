@@ -25,7 +25,7 @@ from app.evaluation.scoring import RAGAS, error_row, score, summarise
 
 RESULTS_DIR = ROOT / "results"
 COLUMNS = ["id", "question", "expected_route", "route", "route_ok", "hit", "hit_rank", "reciprocal_rank",
-           "expected_tools", "called_tools", "tools_ok", "numbers_ok", "failed_at", *RAGAS, "chunks",
+           "retrieved", "missing", "expected_tools", "called_tools", "tools_ok", "numbers_ok", "failed_at", *RAGAS, "chunks",
            "prompt_tokens", "completion_tokens", "latency_ms", "ttft_ms", "model", "answer", "error"]
 
 

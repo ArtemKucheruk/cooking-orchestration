@@ -40,7 +40,7 @@ Where things stand: the basic pipeline runs end to end. Danylo's real run on 21 
 | [ ] | **Allergen filters on lookup questions:** "can I eat banitsa?" filters banitsa out (dan-q1). Only filter for "what can I eat?". | Ryan (agent) | #7 AGENT-4 |
 | [ ] | **D5 adaptive top-k:** the router says one dish (k=1) or several (k=3). | Ryan (agent) | #7 AGENT-5 |
 | [ ] | **Chunking:** add a semantic strategy (the brief names semantic/hierarchical chunking) and make strategy B comparable (it has no overview line). | Ivayla (retrieval) | #9 R2-1, R2-4 |
-| [ ] | **Eval:** a failure log by cause; the 5 tool questions without `expected_tools` (iva-q3, iva-q5, art-q3, art-q5, q-example-2); list questions over several recipes (rya-q2, art-q4, dan-q2, dan-q3); q-example-2's expected answer is outdated (a plain "glass" is asked back, D3). 8 Dec, PR #11: `expected_tools` added and q-example-2 asks for Kenyan glasses; failure log and list questions still open. | Artem (eval) | #8 review, #9 comment |
+| [x] | **Eval:** a failure log by cause; the 5 tool questions without `expected_tools` (iva-q3, iva-q5, art-q3, art-q5, q-example-2); list questions over several recipes (rya-q2, art-q4, dan-q2, dan-q3); q-example-2's expected answer is outdated (a plain "glass" is asked back, D3). 8 Dec, PR #11: `expected_tools` added, q-example-2 asks for Kenyan glasses, `docs/failure-log.md` + `python -m app.evaluation.failures`, list questions get `recipe_ids` (D7). | Artem (eval) | #8 review, #9 comment |
 | [ ] | **Guardrail:** treat retrieved recipe text as data, not instructions (course notes); put it in a delimited context block. | Ryan (agent) | #7 AGENT-6 |
 
 ## 5. Process: 10% of the grade
