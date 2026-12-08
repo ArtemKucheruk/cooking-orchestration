@@ -1,0 +1,104 @@
+# Round 2 plan: Evaluation + UI (Artem)
+
+Started 8 Dec 2026, branch `r2/eval-ui-artem`, PR #11. Ivayla reviews.
+Freeze **Wed 9 Dec evening** · report and slides Thu 10 · submit Fri 11 (aim noon, hard 17:00).
+
+Read first: Ryan's handover [`handovers/eval-ui.md`](handovers/eval-ui.md), Danylo's review on PR #8, [`round2-watchlist.md`](round2-watchlist.md).
+
+## What is expected
+
+- **Grade:** Evaluation and diagnosis 20% + Telemetry, local pipeline and UI 10%.
+- **Brief MVP (missing it risks the 85% cap):** Ragas Context Precision, Context Recall, Faithfulness on 15–20 questions. A local UI showing the chat, chunks, MCP calls and live telemetry.
+- **Work plan:** Ragas, a failure log by cause, UI panels for chunks, tool calls and telemetry.
+- **Oral:** explain every metric, and say whether a failure came from routing, retrieval or generation.
+- **Report:** about 1 page in first person on each of my parts (agent + eval/UI), plus 2–3 slides. I write it myself (GENAI rule 4).
+
+## Steps
+
+### 1. Make the scores right ✅ 8 Dec
+- [x] hit@k accepts whole-recipe chunks (`section == "all"`, D6): `scoring.py` `hit_rank`
+- [x] A tool error fails the tool check even without `expected_tools` (art-q5 used to pass)
+- [x] `expected_tools` on iva-q3, iva-q5, art-q3, art-q5, q-example-2 (tool checks: 3 → 8 questions)
+- [x] q-example-2 is now "2 **Kenyan** glasses": a plain "glass" errors on purpose (D3), so the old question could never pass
+- [x] 2 new tests, 63 pass
+
+### 2. First real run ✅ 8 Dec
+- [x] `--pause` default 6 → 15 s (Danylo: real cost is ~1,240 tokens per question, 6 s goes over Groq's 8K/min)
+- [x] Number check: allow ±2% with `math.isclose` (333.33 vs "333"); 1 new test
+- [x] Setup on a fresh checkout: `uv pip install --python .venv/bin/python -r requirements.txt`, then `python -m app.retrieval.build_index`
+- [x] `python -m app.evaluation.run_eval --label "baseline whole-recipe k=2"` (needs `GROQ_API_KEY` in `.env`): 8 Dec, `results/eval_20261208_145621.csv`
+- [x] Put the numbers in the table in `handovers/eval-ui.md`
+
+**Baseline 8 Dec:** routing 20/21 · hit@2 8/11 (MRR 0.73) · tools 6/8 · numbers 3/5 · ~1,240 prompt tokens and 0.9 s per question · TTFT –.
+All 4 misses, the start of the failure log (step 4):
+
+| Question | failed_at | Cause | Owner |
+|---|---|---|---|
+| rya-q4 (pilau for 2) | routing | needs rag → tool; routed to tool, no recipe found | Ryan, AGENT-1 |
+| art-q5 (2 Ukrainian faceted glasses) | tool | LLM sent unit "Ukrainian faceted glass"; the unit table only knows "faceted glass", "ukrainian glass", "granchak" | Danylo (MCP) |
+| dan-q1 (egg allergy, banitsa?) | retrieval | the egg filter removes banitsa on a lookup question | Ryan, AGENT-4 |
+| dan-q2 (vegan mains) | retrieval | list question: k=2 is too few, and one recipe id can't label it | Ryan (D5 top-k) + me (list labels) |
+
+The numbers misses are rya-q4 and art-q5, which broke earlier. When the route and filters are right, retrieval found the recipe in 8 of 8 cases.
+
+### 3. Ragas (biggest missing MVP item)
+- [x] `ragas>=0.4,<0.5` in `requirements.txt`; judge = the agent's model `openai/gpt-oss-20b` on Groq (one LLM for everything first), through Groq's OpenAI-compatible endpoint because Ragas' instructor adapter rejects the groq client
+- [x] `app/evaluation/judge.py` + `run_eval --ragas`: Context Precision (with reference), Context Recall, Faithfulness per question, in the same CSV/JSON. Only questions with retrieved chunks; tools stay exact-match
+- [x] Judge answers cached in `results/ragas_cache` (a rerun of the same answers is free); 2 new tests, 65 pass
+- [x] First run: whole-recipe k=2, 8 Dec, `results/eval_20261208_154742.csv`
+- [ ] Second set-up (reranker or another chunking) when Ivayla has it
+- [ ] Label ~5 answers by hand and compare with the judge (judges favour long answers). Candidates below
+
+**Ragas, whole-recipe k=2 (12 questions with chunks):** context precision **0.50** · context recall **0.69** · faithfulness **0.73**.
+Same run: routing 20/20, hit@2 8/10 (MRR 0.80), tools 6/7, numbers 3/4; rya-q4 crashed on a Groq `APIConnectionError` (transient; misrouted in the first run).
+
+| Question | Precision | Recall | Faithful | What it means |
+|---|---|---|---|---|
+| rya-q1, iva-q1, iva-q2, art-q1, art-q2 | 1.0 | 1.0 | 1.0 | one-dish lookups: perfect |
+| iva-q4 (yahnia or meatballs, vegan?) | 1.0 | 0.5 | 0.5 | needs 2 recipes, only yahnia found; the meatball part of the answer is not from our recipes |
+| rya-q2, art-q4, dan-q2, dan-q3 (lists) | 0.0 | 0–1 | 0.5–1 | list questions: k=2 is too few (D5 top-k); precision 0 even where the right recipe is rank 1 (rya-q2, dan-q3): **check by hand** |
+| dan-q1 (egg allergy, banitsa?) | 0.0 | 0.0 | 0.0 | the allergen filter removed banitsa (AGENT-4) |
+| dan-q4 (sushi) | 0.0 | 1.0 | 0.0 | false alarm: "we don't have sushi" is the right answer, but it can't be backed by chunks. Ragas doesn't fit "nothing matches" questions |
+
+Reading: retrieval and generation are fine for one dish. Low scores come from questions that need several recipes, the allergen filter, and one metric artefact.
+Hand-check: rya-q1 (all 1.0), rya-q2 and dan-q3 (precision 0 despite rank 1), iva-q4 (0.5), dan-q4 (artefact).
+
+**Quota:** the judge costs ~9.2K tokens and 5 calls per question (smoke test, rya-q1), about 7× the agent. Groq free tier: 8K tokens/min, 1,000 requests/day (headers), and a daily token cap (likely 200K for gpt-oss-20b, not checked). One full `--ragas` run is ~150K tokens, so **about one Ragas run per day per key**. Plan the second set-up for tomorrow or on a teammate's key.
+
+### 4. Failure log
+- [ ] For every miss: question, expected, what came back, cause (routing / retrieval / generation). Start from `failed_at` plus low faithfulness
+- [ ] List questions over several recipes (rya-q2, art-q4, dan-q2, dan-q3): allow a list of recipe ids, or score from metadata. Decide and log it
+- [ ] A question that uses the pantry (with Ryan / Danylo once the agent reads `pantry://inventory`)
+
+### 5. UI
+- [ ] Test Live mode against the real agent; make it the default
+- [ ] Delete `app/ui/mock_agent.py` (also used by `run_eval --mock` and the example buttons)
+- [ ] Show TTFT once Ryan streams the answer step
+- [ ] If time: a chunking / reranker switch for the demo
+
+### 6. Reranker before/after (with Ivayla)
+- [ ] One `--label`ed run per set-up: hit@k, MRR, Ragas, context tokens. Report honestly if the gain is small
+
+### 7. Hand-in
+- [ ] `docs/handovers/agent.md` for Ryan (my round 1 part, still owed)
+- [ ] AI log entries in `docs/logs/artem.md`
+- [ ] Report section + slides (Thu 10)
+- [ ] Notebook: nobody owns it yet (watch list)
+
+## Oral cheat sheet
+
+| Metric | Meaning | Needs an LLM |
+|---|---|---|
+| Routing | the router picked the expected route (rag / tool / chat) | no |
+| hit@k | the labelled recipe is in the top k chunks | no |
+| MRR | average of 1 / rank of the first right chunk (1st → 1, 2nd → 0.5, missed → 0) | no |
+| Context Precision | are the retrieved chunks relevant, and are the relevant ones ranked high? | yes |
+| Context Recall | did retrieval bring everything the reference answer needs? | yes |
+| Faithfulness | is every claim in the answer backed by the retrieved context? | yes |
+
+| Symptom | Where it broke |
+|---|---|
+| wrong route | routing (agent) |
+| right route, right recipe not in the top k | retrieval: chunking, embedding, filters, top-k |
+| right chunk found, wrong answer | generation; in Ragas, low faithfulness |
+| tool error or wrong tool | tool step: the LLM's arguments or the MCP input check |
