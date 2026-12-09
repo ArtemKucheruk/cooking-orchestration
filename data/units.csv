@@ -6,8 +6,8 @@ l,liter; litre,volume,1000,ml,
 tsp,teaspoon,volume,5,ml,teaspoon
 tbsp,tablespoon,volume,15,ml,tablespoon
 cup,metric cup,volume,250,ml,metric cup
-kenyan glass,,volume,250,ml,household estimate of a Kenyan drinking glass (glasses vary)
-faceted glass,ukrainian glass; granchak,volume,200,ml,"Ukrainian faceted glass (granchak), value from Artem"
+kenyan glass,kenyan drinking glass; kenya glass,volume,250,ml,household estimate of a Kenyan drinking glass (glasses vary)
+faceted glass,ukrainian faceted glass; ukrainian glass; granchak; hranchak; granchak glass; hranchak glass,volume,200,ml,"Ukrainian faceted glass (granchak), value from Artem"
 tea cup,teacup; bulgarian tea cup; chaena chasha; чаена чаша,volume,200,ml,"Bulgarian tea cup (chaena chasha), value from Ivayla"
 pinch,,volume,0.3,ml,about 1/16 tsp
 g,gram; gr,mass,1,g,

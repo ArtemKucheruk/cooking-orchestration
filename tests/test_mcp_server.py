@@ -47,6 +47,27 @@ def test_convert_accepts_other_spellings():
 
 
 @pytest.mark.parametrize(
+    "unit, expected_ml",
+    [
+        ("Ukrainian faceted glasses", 400),  # art-q5 as users write it (the model may keep "Ukrainian")
+        ("ukrainian faceted glass", 400),
+        ("hranchak", 400),                   # the spelling in Artem's recipe notes
+        ("hranchak glass", 400),             # what gpt-oss-20b sent for "hranchak" (real run, 9 Dec)
+        ("granchak", 400),
+        ("kenyan drinking glass", 500),
+    ],
+)
+def test_convert_home_unit_spellings(unit, expected_ml):
+    assert convert_units(2, unit, "ml") == {"amount": expected_ml, "unit": "ml"}
+
+
+def test_longer_glass_names_still_ask_which_glass():
+    # a name that ends in "glass" must not make a plain "glass" pick one: still the "choose one" error
+    with pytest.raises(ValueError, match="choose one of: kenyan glass, faceted glass"):
+        convert_units(2, "glass", "ml")
+
+
+@pytest.mark.parametrize(
     "args, message",
     [
         ((-1, "g", "kg"), "0 or more"),

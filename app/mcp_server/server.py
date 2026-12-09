@@ -4,8 +4,9 @@
     MCP_PORT=8001 python -m app.mcp_server.server   # if 8000 is taken
     python -m app.mcp_server.try_client  # second terminal: lists and calls the tools
 
-Wraps app/mcp_server/tools.py. The agent connects with langchain-mcp-adapters:
-    MultiServerMCPClient({"pantry": {"url": "http://localhost:8000/mcp", "transport": "streamable_http"}})
+Wraps app/mcp_server/tools.py. The agent connects with fastmcp.Client (D9): in the same process by
+default, or over HTTP when MCP_URL is set:
+    MCP_URL=http://localhost:8000/mcp
 
 The LLM only sees the tool names, docstrings and input schemas below, so it picks
 a tool based on those texts.
