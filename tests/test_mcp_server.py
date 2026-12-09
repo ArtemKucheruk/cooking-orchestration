@@ -389,11 +389,15 @@ def test_check_allergens_diet(recipes):
     assert tools.check_allergens(["a-cake"], ["eggs"], diet="vegetarian")["results"][0]["ok"] is False
 
 
+def test_check_allergens_without_allergens_or_diet_just_shows_what_the_recipe_lists(recipes):
+    [cake] = tools.check_allergens(["honey cake"], [])["results"]
+    assert cake["listed_allergens"] == ["gluten", "eggs", "milk"] and cake["contains"] == []
+    assert cake["ok"] is None                       # nothing was asked, so no yes or no
+
+
 def test_check_allergens_bad_input(recipes):
     with pytest.raises(ValueError, match="no recipes"):
         tools.check_allergens([], ["eggs"])
-    with pytest.raises(ValueError, match="allergens to avoid"):
-        tools.check_allergens(["a-cake"], [])
     with pytest.raises(ValueError, match="Unknown diet"):
         tools.check_allergens(["a-cake"], [], diet="keto")
 

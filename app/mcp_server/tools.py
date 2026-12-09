@@ -297,14 +297,14 @@ def _find_recipe(query: str, fronts: list[dict]) -> dict:
 
 def check_allergens(recipes: list[str], allergens: list[str], diet: str | None = None) -> dict:
     """Which of the user's allergens does each recipe list? Reads the recipe files, so it never guesses.
+    With no allergens and no diet it just reports what each recipe lists (the model may leave them out when
+    the user only asks "does it contain ...").
 
     One result per recipe: a recipe we can't find, or a name that fits several, is an error entry for that recipe
     only. The allergen list is what the recipe file says; packaged ingredients can add others, so the caveat is always there.
     """
     if not recipes:
         raise ValueError("There are no recipes to check.")
-    if not allergens and not diet:
-        raise ValueError("Give the allergens to avoid, or a diet (vegetarian or vegan).")
     if diet not in (None, "vegetarian", "vegan"):
         raise ValueError(f"Unknown diet '{diet}'. Use vegetarian or vegan.")
     avoid = _allergen_names(allergens)
@@ -321,7 +321,8 @@ def check_allergens(recipes: list[str], allergens: list[str], diet: str | None =
         result = {"recipe": front["title"], "id": front["id"], "contains": contains, "listed_allergens": listed}
         if diet:
             result["diet_ok"] = bool(front.get(diet))
-        result["ok"] = not contains and result.get("diet_ok", True)
+        # nothing to avoid and no diet: we only report what the recipe lists, there is no yes or no to give
+        result["ok"] = (not contains and result.get("diet_ok", True)) if (avoid or diet) else None
         results.append(result)
     return {
         "avoiding": avoid,

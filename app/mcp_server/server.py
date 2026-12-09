@@ -43,7 +43,7 @@ def convert_units(
         Field(description="English name, e.g. wheat flour. Needed between volume and weight, and for pieces."),
     ] = None,
 ) -> dict:
-    """Convert one cooking amount to another unit, e.g. 3 tea cups of flour to grams.
+    """Convert one cooking amount to another unit, e.g. 2 cups of rice to grams.
 
     Knows home units such as kenyan glass, faceted glass (Ukrainian) and tea cup (Bulgarian). Use this instead of calculating yourself.
     """
@@ -119,19 +119,19 @@ def check_equipment(
 
 @mcp.tool
 def check_allergens(
-    recipes: Annotated[list[str], Field(description="Names of the dishes to check, e.g. banitsa, yahnia. One entry per dish.")],
+    recipes: Annotated[list[str], Field(description="Names of the dishes to check, e.g. goulash, paneer curry. One entry per dish.")],
     allergens: Annotated[
         list[str],
         Field(
             description="The allergens to look for, e.g. eggs, milk, gluten, tree nuts, peanuts. Also for 'does X contain nuts?': "
-            "put nuts here. Empty list only if just a diet is asked."
+            "put nuts here. Always include an allergen the user says they have."
         ),
     ] = [],
     diet: Annotated[Literal["vegetarian", "vegan"] | None, Field(description="Only if the user follows a diet")] = None,
 ) -> dict:
     """Check whether named dishes contain the user's allergens or fit their diet, from our recipe files.
 
-    Use this for "can I eat banitsa, I'm allergic to eggs", "does tarator contain nuts" or "is the yahnia vegan".
+    Use this for "I can't have milk, is the goulash fine", "does the lasagne contain nuts" or "is the paneer curry vegan".
     Use it when the user names the dishes; to find dishes that fit, search the recipes instead.
     Gives the allergens each recipe lists.
     """

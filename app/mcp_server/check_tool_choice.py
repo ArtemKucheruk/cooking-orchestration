@@ -51,7 +51,7 @@ CASES = [
  ("eq-3", "Can I make the banitsa with what I have at home?", BANITSA, "check_pantry", {"_min_ingredients": 4}),   # "what I have" = the pantry (calling both tools is fine, see below)
  ("al-1", "I'm allergic to eggs. Can I eat banitsa?", "(none)", "check_allergens", {"_has": {"recipes": "banitsa", "allergens": "egg"}}),          # dan-q1
  ("al-2", "I'm vegan. Can I eat yahnia or the Chirpan-style meatballs?", "(none)", "check_allergens", {"_has": {"recipes": "chirpan", "diet": "vegan"}}),  # iva-q4
- ("al-3", "Does tarator contain nuts?", "(none)", "check_allergens", {"_has": {"recipes": "tarator", "allergens": "nuts"}}),
+ ("al-3", "Does tarator contain nuts?", "(none)", "check_allergens", {"_has": {"recipes": "tarator"}}),   # no allergen required: if the model leaves it out the tool lists what the dish has
  ("n-4", "Which dishes have no gluten?", "(none)", None, {}),                  # a search over all recipes, not a check of named dishes
  ("n-5", "How many eggs do I need for banitsa?", "(none)", None, {}),
  ("n-1", "What are the ingredients of banitsa?", "(none)", None, {}),
