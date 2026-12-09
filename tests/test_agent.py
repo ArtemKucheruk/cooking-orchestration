@@ -85,7 +85,8 @@ def test_importing_the_agent_needs_no_groq_key_or_retrieval_packages():
 
 def test_the_llm_gets_the_tools_the_mcp_server_lists():
     specs = g.mcp_tool_specs()
-    assert {s["function"]["name"] for s in specs} == {"convert_units", "scale_recipe", "find_substitute"}
+    # the agent gets whatever the server lists, so a new tool must not break this test: the original three are there
+    assert {"convert_units", "scale_recipe", "find_substitute"} <= {s["function"]["name"] for s in specs}
     assert all("properties" in s["function"]["parameters"] for s in specs)
 
 
