@@ -55,3 +55,11 @@ Keep it short: one entry is a few lines, not an essay.
 - Evidence: `python -m app.retrieval.experiment`, results in `results/chunking_*.csv` (2026-12-07). Only 11 labelled questions, so one question = 9 points: a direction, not proof. Ragas faithfulness still has to show that answers get better too.
 - Revisit if: recipes get much longer (then sections or parent-child win), or the corpus grows past ~50 recipes.
 - Status: needs a team OK (the `"all"` section changes the contract and one line in the eval's hit@k).
+
+### D9: The agent talks to the abroad-pantry server over MCP, in-process by default (2026-12-08, Ryan, proposal)
+- Decision: `app/agent/graph.py` uses `fastmcp.Client` for everything MCP: the tools the LLM gets come from the server's `list_tools`, calls go through `call_tool`, and the pantry is read with `read_resource("pantry://inventory")`. By default the client runs the server object in the same process (FastMCP's in-memory transport, still MCP messages). With `MCP_URL` set (e.g. `http://localhost:8000/mcp`) it uses the HTTP server instead. `agent()` stays synchronous; the async client runs inside it (in a worker thread when an event loop is already running, e.g. in a notebook).
+- Why: the brief asks for an MCP connection, and the agent should not import `tools.py`. In-process by default means the eval, the UI and the notebook work without starting a second process; HTTP is one environment variable away for the demo. A failed call is an error result, not an exception (D3), so its text goes into `ToolCall.error`.
+- Rejected: `langchain-mcp-adapters`, because `fastmcp.Client` is already installed and used by `try_client.py`, so there's one dependency less; HTTP as the default, because then every run needs the server started first.
+- Evidence: `tests/test_agent.py` (17 tests, the real MCP server in-process); the same calls checked over HTTP against `python -m app.mcp_server.server` on 8 Dec (tools listed, `convert_units` called, the pantry read; 10 requests in the server log).
+- For the MCP part (Danylo, round 2): the agent only depends on the tool names, their input schemas and the pantry URI. Changing those changes what the LLM sees.
+- Status: needs a team OK.
