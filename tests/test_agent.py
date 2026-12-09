@@ -1,0 +1,198 @@
+"""Tests for the agent graph (round 2): the routing, the MCP calls, the pantry, recipe -> tool and TTFT.
+
+    python -m pytest tests/test_agent.py
+
+The Groq model is replaced by a small stand-in that returns fixed router output, tool calls and answer
+chunks. Everything else is real: the LangGraph graph and the abroad-pantry MCP server (in-process).
+So these tests need no Groq key and no retrieval packages; what the real model decides still needs one
+real run: python -m app.evaluation.run_eval --pause 15
+"""
+
+import asyncio
+import subprocess
+import sys
+import types
+
+import pytest
+from langchain_core.messages import AIMessage, AIMessageChunk
+
+from app.agent import graph as g
+
+USAGE = {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}
+PILAU = {"chunk_id": "c1", "recipe_id": "rya-pilau", "section": "all", "title": "Spiced beef pilau", "score": 0.8,
+         "text": "Spiced beef pilau\nServes 6\nIngredients\n- 3 cup | basmati rice\n- 1 kg | beef | stewing beef, cubed"}
+
+
+class FakeLLM:
+    """Stands in for ChatGroq: fixed router output, fixed tool calls, an answer in three chunks."""
+
+    def __init__(self, route="rag", tool_calls=(), **flags):
+        self.router_out = g.RouterOut(route=route, needs_tool=flags.get("needs_tool", False),
+                                      several_dishes=flags.get("several_dishes", False),
+                                      uses_pantry=flags.get("uses_pantry", False), vegetarian=None, vegan=None,
+                                      max_total_min=None, exclude_allergens=flags.get("allergens", []))
+        self.tool_calls = [{"name": n, "args": a, "id": f"t{i}", "type": "tool_call"} for i, (n, a) in enumerate(tool_calls)]
+        self.seen = {}
+
+    def invoke(self, messages):  # after with_structured_output or bind_tools
+        if "router" not in self.seen:
+            self.seen["router"] = messages
+            return {"raw": AIMessage("", usage_metadata=USAGE), "parsed": self.router_out}
+        self.seen["tool"] = messages
+        return AIMessage("", tool_calls=self.tool_calls, usage_metadata=USAGE)
+
+    def bind_tools(self, specs):
+        self.seen["specs"] = specs
+        return self
+
+    def stream(self, messages):
+        self.seen["answer"] = messages
+        yield AIMessageChunk(content="")  # reasoning first: no content yet, so not the first token
+        yield AIMessageChunk(content="Here ")
+        yield AIMessageChunk(content="you go.", usage_metadata=USAGE)
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    """Use a FakeLLM and a fake retriever. Returns (install(**fake_llm_args), retrieve call log)."""
+    calls = []
+    retriever = types.ModuleType("app.retrieval.retriever")
+    retriever.retrieve = lambda query, filters=None, top_k=2: calls.append((query, filters, top_k)) or [PILAU]
+    monkeypatch.setitem(sys.modules, "app.retrieval.retriever", retriever)
+
+    def install(**kwargs) -> FakeLLM:
+        llm = FakeLLM(**kwargs)
+        monkeypatch.setattr(g, "llm", lambda: llm)
+        monkeypatch.setattr(g, "router_llm", lambda: llm)
+        return llm
+
+    return install, calls
+
+
+# --- MCP: the agent talks to the abroad-pantry server, it doesn't import tools.py ---
+
+def test_importing_the_agent_needs_no_groq_key_or_retrieval_packages():
+    code = ("import sys, app.agent.graph; "
+            "print(any(m.split('.')[0] in ('langchain_groq', 'llama_index', 'chromadb') for m in sys.modules))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "False"
+
+
+def test_the_llm_gets_the_tools_the_mcp_server_lists():
+    specs = g.mcp_tool_specs()
+    assert {s["function"]["name"] for s in specs} == {"convert_units", "scale_recipe", "find_substitute"}
+    assert all("properties" in s["function"]["parameters"] for s in specs)
+
+
+def test_tool_calls_go_over_mcp_and_errors_come_back_as_text():
+    ok, glass, unknown = g.call_tools([
+        ("convert_units", {"amount": 3, "from_unit": "cup", "to_unit": "g", "ingredient": "wheat flour"}),
+        ("convert_units", {"amount": 1, "from_unit": "glass", "to_unit": "ml"}),
+        ("oven", {}),
+    ])
+    assert ok["result"] == {"amount": 375.0, "unit": "g"} and ok["error"] is None
+    assert glass["result"] is None and "kenyan glass" in glass["error"]  # D3: asks which glass
+    assert unknown["result"] is None and unknown["error"]
+
+
+def test_the_pantry_resource_is_read_over_mcp():
+    items = g.read_pantry()
+    assert items and {"amount", "unit", "name"} <= set(items[0])
+
+
+def test_mcp_calls_also_work_inside_a_running_event_loop():
+    async def in_a_notebook():  # Jupyter already runs a loop, where asyncio.run() would fail
+        return g.call_tools([("find_substitute", {"ingredient": "sirene"})])
+
+    assert "feta" in asyncio.run(in_a_notebook())[0]["result"][0]["substitute"]
+
+
+# --- router ---
+
+def test_the_router_can_only_send_eu14_allergen_names():
+    allowed = g.RouterOut.model_json_schema()["properties"]["exclude_allergens"]["items"]["enum"]
+    assert "tree nuts" in allowed and "peanuts" in allowed and "nuts" not in allowed
+
+
+def test_only_asked_filters_are_passed_on():
+    r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, vegetarian=None,
+                    vegan=True, max_total_min=30, exclude_allergens=["tree nuts", "peanuts", "tree nuts"])
+    assert g.filters_from(r) == {"vegan": True, "max_total_min": 30, "exclude_allergens": ["tree nuts", "peanuts"]}
+
+
+def test_the_next_step_after_each_node():
+    assert g.after_router({"route": "chat", "uses_pantry": True}) == "answer"
+    assert g.after_router({"route": "rag", "uses_pantry": True}) == "pantry"
+    assert g.after_router({"route": "rag"}) == "retrieve" and g.after_router({"route": "tool"}) == "tool"
+    assert g.after_retrieve({"needs_tool": True, "chunks": [PILAU]}) == "tool"
+    assert g.after_retrieve({"needs_tool": True, "chunks": []}) == "answer"  # no recipe: no invented amounts
+
+
+# --- the whole graph ---
+
+def test_recipe_then_tool_in_one_question(fake):
+    install, retrieved = fake
+    llm = install(route="rag", needs_tool=True, tool_calls=[("scale_recipe", {
+        "ingredients": [{"amount": 3, "unit": "cup", "name": "basmati rice"}, {"amount": 1, "unit": "kg", "name": "beef"}],
+        "from_servings": 6, "to_servings": 2})])
+    r = g.agent("The pilau is for 6 people. How much rice and beef do I need for 2?")
+
+    assert r["route"] == "rag" and retrieved[0][2] == 1  # one dish -> 1 recipe (D5)
+    assert "- 3 cup | basmati rice" in llm.seen["tool"][0].content  # the tool step saw the recipe
+    assert [i["amount"] for i in r["tool_calls"][0]["result"]] == [1.0, 0.333]  # calculated by the MCP server
+    assert r["answer"] == "Here you go."
+    tel = r["telemetry"]
+    assert tel["ttft_ms"] is not None and 0 <= tel["ttft_ms"] <= tel["latency_ms"]
+    assert tel["prompt_tokens"] == 300 and tel["completion_tokens"] == 30  # router + tool + answer
+
+
+def test_pantry_question_reads_the_resource_and_searches_several_dishes(fake):
+    install, retrieved = fake
+    llm = install(route="rag", uses_pantry=True, several_dishes=True)
+    r = g.agent("What can I cook with what I have at home?")
+
+    assert r["tool_calls"][0]["name"] == g.PANTRY_URI and r["tool_calls"][0]["result"]
+    query, _, top_k = retrieved[0]
+    assert "Ingredients at home:" in query and top_k == 3  # several dishes -> 3 recipes (D5)
+    assert "[Pantry: what the user has at home]" in llm.seen["answer"][1].content
+
+
+def test_a_failed_tool_call_reaches_the_answer_as_an_error(fake):
+    install, _ = fake
+    llm = install(route="tool", tool_calls=[("convert_units", {"amount": 2, "from_unit": "glass", "to_unit": "ml"})])
+    r = g.agent("How many ml is 2 glasses of milk?")
+
+    assert r["route"] == "tool" and r["tool_calls"][0]["error"]
+    assert "error:" in llm.seen["answer"][1].content
+
+
+def test_an_unreachable_mcp_server_is_an_error_not_a_crash(fake, monkeypatch):
+    import socket
+    with socket.socket() as s:  # a free port: nothing listens there
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setenv("MCP_URL", f"http://127.0.0.1:{port}/mcp")  # the HTTP server wasn't started
+    install, _ = fake
+    g.mcp_tool_specs.cache_clear()  # so the tool step has to list the tools again
+    try:
+        llm = install(route="tool")
+        r = g.agent("How many grams is 3 cups of flour?")
+        assert "can't be reached" in r["tool_calls"][0]["error"] and r["answer"] == "Here you go."
+        assert "error: the MCP server can't be reached" in llm.seen["answer"][1].content
+        # tools already listed, then the server goes away: each call gets the error
+        calls = g.call_tools([("convert_units", {"amount": 3, "from_unit": "cup", "to_unit": "g"})])
+        assert "can't be reached" in calls[0]["error"]
+    finally:
+        g.mcp_tool_specs.cache_clear()
+
+
+def test_chat_skips_retrieval_and_tools(fake):
+    install, retrieved = fake
+    llm = install(route="chat")
+    r = g.agent("Thanks, that was great!")
+    assert r["route"] == "chat" and not retrieved and r["tool_calls"] == [] and "specs" not in llm.seen
+
+
+def test_recipe_text_goes_in_as_delimited_data():
+    message = g.context_message({"question": "How long?", "chunks": [PILAU], "tool_calls": []})
+    assert message.startswith("<context>") and "</context>\n\nQuestion: How long?" in message
