@@ -9,9 +9,9 @@ Round 2 (Ryan):
   MCP_URL is set (D9).
 - the pantry resource (pantry://inventory) is read for "what can I cook / do I have enough" questions.
 - a recipe and then a tool in one question ("the pilau is for 6, how much for 2?").
-- adaptive top-k (D5): one dish -> 1 recipe, several dishes -> 3.
-- filters (diet, time, allergens) only when the user asks us to find dishes, never for dishes they name;
-  allergens only as the EU-14 names.
+- adaptive top-k (D5): one dish -> 1 recipe, several dishes (or two named ones) -> 3.
+- filters (diet, time, allergens) only when the user asks us to find dishes, never for dishes they name:
+  the router lists the names, and any name turns the filters off in code. Allergens only as the EU-14 names.
 - a failed step doesn't crash the turn: a tool error or an unreachable MCP server goes into ToolCall.error,
   an empty search skips the tool step, and the answer says what we don't cover.
 - TTFT from a streamed answer; recipe text and tool results go in as data, not instructions.
@@ -153,6 +153,7 @@ class RouterOut(BaseModel):
     needs_tool: bool       # rag only: after the recipe search, a tool converts or scales that recipe's amounts
     several_dishes: bool   # the answer lists several dishes ("which dishes ...") -> 3 recipes, else 1 (D5)
     uses_pantry: bool      # the question is about what the user has at home
+    dish_names: list[str]  # the dishes the user names; before the filters, so the model writes them first
     vegetarian: bool | None
     vegan: bool | None
     max_total_min: int | None
@@ -165,21 +166,23 @@ and knows what the user has at home (the pantry).
 
 route = the first step:
 - rag: anything answered from our recipes: ingredients, steps, cooking times, which dishes are vegetarian,
-  vegan or quick, allergens, what a dish is. Also "the pilau is for 6 people, how much do I need for 2?":
-  the recipe comes first (rag), then a tool (needs_tool).
+  vegan or quick, allergens, what a dish is. Also "scale the goulash down to 3 people": the recipe comes
+  first (rag), then a tool (needs_tool).
 - tool: a conversion, scaling or Belgian substitute where the user gives everything needed, e.g.
-  "how many grams is 3 cups of flour?", "what can I use instead of sirene?".
+  "how many tablespoons is 50 g of butter?", "what do I buy here instead of paneer?".
 - chat: greetings, thanks, questions about the assistant itself. No recipe facts needed.
 
 needs_tool: true only with route rag, when the amounts of a recipe must be converted or scaled.
-several_dishes: true when the answer should list several dishes ("which dishes ...", "what can I cook ...")
-  or the question names more than one dish ("yahnia or the meatballs?").
-uses_pantry: true when the question is about what the user has at home ("with what I have", "do I have enough").
+several_dishes: true when the answer should list several dishes ("which dishes ...", "give me some ideas")
+  or the question names more than one dish ("the lasagne or the risotto?").
+uses_pantry: true when the question is about what the user has at home ("in my fridge", "do I have enough").
+dish_names: the dishes the user names, as written: "I'm vegan, is the lasagne OK?" -> ["lasagne"].
+  [] when the user asks us to find dishes ("which soups ...", "something vegan"): a kind of dish or an
+  ingredient is not a dish name.
 
 Filters (rag only) narrow a search for dishes. Set them only when the user asks us to FIND dishes that fit
-("I'm vegan, what can I cook?", "which dishes have no gluten?", "something under 30 minutes"), otherwise null or [].
-Never when the user names the dish(es) to check ("I'm vegan, can I eat yahnia or the meatballs?",
-"can I eat banitsa?", "does tarator contain nuts?"): those dishes must still be found, and the answer says
+("I'm vegetarian, any ideas for dinner?", "which dishes have no gluten?", "something quick, 20 minutes max"),
+otherwise null or []. Not for the dishes the user names: those must still be found, and the answer says
 whether they fit.
 - vegetarian / vegan: true when asked for. max_total_min: the time limit in minutes.
 - exclude_allergens: the allergens the dishes must not contain. "nuts" means both tree nuts and peanuts."""
@@ -191,8 +194,12 @@ def router_llm():
 
 
 def filters_from(r: RouterOut) -> Filters:
-    """Only the filters the user asked for: null / false / [] are left out, allergens without repeats."""
+    """Only the filters the user asked for: null / false / [] are left out, allergens without repeats.
+    None at all when the user names dishes: a filter would remove the very dishes they ask about. This is
+    code, not a prompt line, because the model ignored the prompt line (Danylo's real run of dan-q1, iva-q4)."""
     filters: Filters = {}
+    if r.dish_names:
+        return filters
     if r.vegetarian:
         filters["vegetarian"] = True
     if r.vegan:
@@ -212,7 +219,7 @@ def router(state: State) -> State:
         return {"route": "rag", "filters": {}, "needs_tool": False, "several_dishes": False, "uses_pantry": False,
                 "usage": usage}
     return {"route": r.route, "filters": filters_from(r), "needs_tool": r.route == "rag" and r.needs_tool,
-            "several_dishes": r.several_dishes, "uses_pantry": r.uses_pantry, "usage": usage}
+            "several_dishes": r.several_dishes or len(r.dish_names) > 1, "uses_pantry": r.uses_pantry, "usage": usage}
 
 
 # --- pantry: read the MCP resource (the app reads it; the LLM doesn't call it like a tool) ---

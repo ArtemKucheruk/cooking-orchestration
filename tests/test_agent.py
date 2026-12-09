@@ -9,6 +9,8 @@ real run: python -m app.evaluation.run_eval --pause 15
 """
 
 import asyncio
+import json
+import re
 import subprocess
 import sys
 import types
@@ -17,6 +19,7 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk
 
 from app.agent import graph as g
+from app.evaluation.questions import QUESTIONS
 
 USAGE = {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110}
 PILAU = {"chunk_id": "c1", "recipe_id": "rya-pilau", "section": "all", "title": "Spiced beef pilau", "score": 0.8,
@@ -29,8 +32,10 @@ class FakeLLM:
     def __init__(self, route="rag", tool_calls=(), **flags):
         self.router_out = g.RouterOut(route=route, needs_tool=flags.get("needs_tool", False),
                                       several_dishes=flags.get("several_dishes", False),
-                                      uses_pantry=flags.get("uses_pantry", False), vegetarian=None, vegan=None,
-                                      max_total_min=None, exclude_allergens=flags.get("allergens", []))
+                                      uses_pantry=flags.get("uses_pantry", False),
+                                      dish_names=flags.get("dish_names", []), vegetarian=None,
+                                      vegan=flags.get("vegan"), max_total_min=None,
+                                      exclude_allergens=flags.get("allergens", []))
         self.tool_calls = [{"name": n, "args": a, "id": f"t{i}", "type": "tool_call"} for i, (n, a) in enumerate(tool_calls)]
         self.seen = {}
 
@@ -115,9 +120,26 @@ def test_the_router_can_only_send_eu14_allergen_names():
 
 
 def test_only_asked_filters_are_passed_on():
-    r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, vegetarian=None,
-                    vegan=True, max_total_min=30, exclude_allergens=["tree nuts", "peanuts", "tree nuts"])
+    r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, dish_names=[],
+                    vegetarian=None, vegan=True, max_total_min=30, exclude_allergens=["tree nuts", "peanuts", "tree nuts"])
     assert g.filters_from(r) == {"vegan": True, "max_total_min": 30, "exclude_allergens": ["tree nuts", "peanuts"]}
+
+
+def test_no_eval_question_is_copied_into_a_prompt():
+    # The router prompt's examples were near-copies of five eval questions (found 9 Dec), so the eval was
+    # partly scoring examples the model had been shown. Four words in a row from a question count as a copy.
+    def runs(text: str) -> set[str]:
+        words = re.findall(r"[a-z0-9]+", text.lower())
+        return {" ".join(words[i:i + 4]) for i in range(len(words) - 3)}
+
+    prompts = set().union(*(runs(p) for p in (g.ROUTER_PROMPT, g.TOOL_PROMPT, g.ANSWER_PROMPT, g.CHAT_PROMPT)))
+    copied = {}
+    for line in QUESTIONS.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            q = json.loads(line)
+            if overlap := runs(q["question"]) & prompts:
+                copied[q["id"]] = sorted(overlap)
+    assert copied == {}
 
 
 def test_the_next_step_after_each_node():
@@ -155,6 +177,22 @@ def test_pantry_question_reads_the_resource_and_searches_several_dishes(fake):
     query, _, top_k = retrieved[0]
     assert "Ingredients at home:" in query and top_k == 3  # several dishes -> 3 recipes (D5)
     assert "[Pantry: what the user has at home]" in llm.seen["answer"][1].content
+
+
+@pytest.mark.parametrize("question, names, flags", [
+    ("I'm allergic to eggs. Can I eat banitsa?", ["banitsa"], {"allergens": ["eggs"]}),  # dan-q1
+    ("I'm vegan. Can I eat yahnia or the Chirpan-style meatballs?",
+     ["yahnia", "Chirpan-style meatballs"], {"vegan": True}),  # iva-q4
+])
+def test_named_dishes_are_searched_without_filters(fake, question, names, flags):
+    # Danylo's real run (9 Dec): with this rule only in the prompt, the router still sent these filters,
+    # and they removed the very dishes the user asked about ("not covered"). Now the code drops them.
+    install, retrieved = fake
+    install(route="rag", dish_names=names, **flags)  # the router also says "one dish" here
+    g.agent(question)
+    _, filters, top_k = retrieved[0]
+    assert filters is None
+    assert top_k == (3 if len(names) > 1 else 1)  # two named dishes -> 3 recipes, whatever the router said
 
 
 def test_a_failed_tool_call_reaches_the_answer_as_an_error(fake):
