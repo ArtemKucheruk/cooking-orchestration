@@ -12,7 +12,10 @@ Bad input raises ValueError with a message the LLM and the user can read.
 
 import csv
 import math
+import re
 from pathlib import Path
+
+import yaml
 
 from app.contracts import Amount, Ingredient, ScaledIngredient, Substitute
 
@@ -54,6 +57,22 @@ _SUBSTITUTES: dict[str, Substitute] = {
     for row in _read("substitutes.csv")
     for name in _names(row, "canonical_name")
 }
+
+
+def _canonical_names(filename: str, column: str = "canonical_name") -> dict[str, str]:
+    """Every name and alias in a table -> the main name of its row."""
+    found = {}
+    for row in _read(filename):
+        names = _names(row, column)
+        found.update({name: names[0] for name in names})
+    return found
+
+
+# "flour" -> "wheat flour", "matoke" -> "green banana": the same ingredient written differently
+_CANONICAL = {**_canonical_names("ingredient-weights.csv"), **_canonical_names("piece-weights.csv")}
+# "pot" -> "saucepan", "skillet" -> "frying pan", and what to do without each one
+_EQUIPMENT = _canonical_names("equipment.csv", "equipment")
+_WORKAROUNDS = {_clean(row["equipment"]): row["workaround"] for row in _read("equipment.csv") if row["workaround"]}
 
 
 def _spellings(text: str) -> list[str]:
@@ -173,3 +192,224 @@ def find_substitute(ingredient: str) -> list[Substitute]:
 def get_pantry() -> list[Ingredient]:
     """Reads the file on every call, so a change in the pantry shows without a restart."""
     return [{"amount": float(row["amount"]), "unit": row["unit"], "name": row["name"]} for row in _read("pantry.csv")]
+
+
+def get_kitchen() -> list[str]:
+    """The equipment the user has. Reads the file on every call, like the pantry."""
+    return [row["name"] for row in _read("kitchen.csv")]
+
+
+def _equipment_name(name: str) -> str | None:
+    """The main name of a piece of equipment ("pot" -> "saucepan"), or None if our table doesn't know it."""
+    return next((_EQUIPMENT[s] for s in _spellings(name) if s in _EQUIPMENT), None)
+
+
+def check_equipment(equipment: list[str]) -> dict:
+    """Does the user's kitchen have the equipment a recipe needs? Gives a workaround for what is missing.
+
+    Per item: "have", "missing" (with a workaround when our table has one) or "unknown" (not in our table,
+    so we don't guess). Workarounds are a short table of ours, never invented.
+    """
+    if not equipment:
+        raise ValueError("There is no equipment to check.")
+    have = {_equipment_name(name) or _clean(name) for name in get_kitchen()}
+
+    items, seen = [], set()
+    for name in equipment:
+        main = _equipment_name(name)
+        if (main or _clean(name)) in seen:
+            continue                      # "pot" and "saucepan" are one thing, check it once
+        seen.add(main or _clean(name))
+        if main is None:
+            known = ", ".join(dict.fromkeys(_EQUIPMENT.values()))  # each main name once, in table order
+            items.append({"name": name, "status": "unknown", "note": f"'{name}' is not in our equipment table. We know: {known}."})
+        elif main in have:
+            items.append({"name": main, "status": "have"})
+        else:
+            item = {"name": main, "status": "missing"}
+            if main in _WORKAROUNDS:
+                item["workaround"] = _WORKAROUNDS[main]
+            items.append(item)
+
+    statuses = {item["status"] for item in items}
+    if "missing" in statuses:
+        can_cook = False
+    else:
+        can_cook = None if "unknown" in statuses else True
+    return {"can_cook": can_cook, "missing": [i["name"] for i in items if i["status"] == "missing"], "items": items}
+
+
+# --- check_allergens: reads the allergen list in each recipe's front matter ---
+
+EU14 = ("celery", "gluten", "crustaceans", "eggs", "fish", "lupin", "milk", "molluscs", "mustard",
+        "tree nuts", "peanuts", "sesame", "soya", "sulphites")  # the names our recipes use (EU Regulation 1169/2011)
+_ALLERGEN_WORDS = {  # what people say -> the EU-14 names. "nuts" means both kinds, as in the router prompt.
+    "egg": ["eggs"], "dairy": ["milk"], "lactose": ["milk"], "wheat": ["gluten"], "soy": ["soya"], "soybeans": ["soya"],
+    "peanut": ["peanuts"], "nuts": ["tree nuts", "peanuts"], "nut": ["tree nuts", "peanuts"], "tree nut": ["tree nuts"],
+    "shellfish": ["crustaceans", "molluscs"], "sulfites": ["sulphites"], "sulfite": ["sulphites"], "sulphite": ["sulphites"],
+}
+_ARTICLES = ("the ", "a ", "an ", "our ", "my ")
+
+
+def _allergen_names(names: list[str]) -> list[str]:
+    """The user's allergens as EU-14 names. An unknown word is an error: for allergies we never guess."""
+    found: list[str] = []
+    for name in names:
+        key = _clean(name)
+        matches = [key] if key in EU14 else _ALLERGEN_WORDS.get(key, [])
+        if not matches:
+            raise ValueError(f"Unknown allergen '{name}'. Use the EU-14 names: {', '.join(EU14)}.")
+        found += [m for m in matches if m not in found]
+    return found
+
+
+def _words(text: str) -> str:
+    """Lower case, punctuation gone: "Chirpan-style meatballs" -> "chirpan style meatballs"."""
+    return " ".join(re.sub(r"[\W_]+", " ", text.lower()).split())
+
+
+def _recipe_fronts() -> list[dict]:
+    """The front matter of every recipe file. Read on every call, so a new recipe shows without a restart."""
+    fronts = []
+    for path in sorted((DATA_DIR / "recipes").glob("*.md")):
+        match = re.match(r"^---\n(.*?)\n---\n", path.read_text(encoding="utf-8"), re.S)
+        if not path.name.startswith("_") and match:
+            fronts.append(yaml.safe_load(match.group(1)))
+    return fronts
+
+
+def _find_recipe(query: str, fronts: list[dict]) -> dict:
+    """By id, title or alias. A part of a name ("yahnia") works when only one recipe fits; if several do, we say so."""
+    names = {f["id"]: [_words(n) for n in [f["id"], f["title"], *(f.get("aliases") or [])]] for f in fronts}
+    q = _words(query)
+    for q in dict.fromkeys([q, next((q[len(a):] for a in _ARTICLES if q.startswith(a)), q)]):  # as written, then without "the"
+        exact = [f for f in fronts if q in names[f["id"]]]
+        partial = [f for f in fronts if any(f" {q} " in f" {n} " for n in names[f["id"]])]
+        found = exact or partial
+        if found:
+            break
+    if len(found) == 1 and q:
+        return found[0]
+    if found:
+        raise ValueError(f"'{query}' fits several recipes: {'; '.join(f['title'] for f in found)}. Which one?")
+    raise ValueError(f"No recipe called '{query}' in our collection.")
+
+
+def check_allergens(recipes: list[str], allergens: list[str], diet: str | None = None) -> dict:
+    """Which of the user's allergens does each recipe list? Reads the recipe files, so it never guesses.
+
+    One result per recipe: a recipe we can't find, or a name that fits several, is an error entry for that recipe
+    only. The allergen list is what the recipe file says; packaged ingredients can add others, so the caveat is always there.
+    """
+    if not recipes:
+        raise ValueError("There are no recipes to check.")
+    if not allergens and not diet:
+        raise ValueError("Give the allergens to avoid, or a diet (vegetarian or vegan).")
+    if diet not in (None, "vegetarian", "vegan"):
+        raise ValueError(f"Unknown diet '{diet}'. Use vegetarian or vegan.")
+    avoid = _allergen_names(allergens)
+
+    fronts, results = _recipe_fronts(), []
+    for query in recipes:
+        try:
+            front = _find_recipe(query, fronts)
+        except ValueError as e:
+            results.append({"query": query, "error": str(e)})
+            continue
+        listed = list(front.get("allergens") or [])
+        contains = [a for a in avoid if a in listed]
+        result = {"recipe": front["title"], "id": front["id"], "contains": contains, "listed_allergens": listed}
+        if diet:
+            result["diet_ok"] = bool(front.get(diet))
+        result["ok"] = not contains and result.get("diet_ok", True)
+        results.append(result)
+    return {
+        "avoiding": avoid,
+        "diet": diet,
+        "results": results,
+        "caveat": "Based on the allergens listed in our recipe files. Packaged ingredients (stock, filo, sauces) can contain "
+                  "others: check the label. For a serious allergy, check with a doctor.",
+    }
+
+
+def _same_ingredient(a: str, b: str) -> bool:
+    """"potatoes" = "potato", "flour" = "wheat flour". Known aliases first, then the plural endings."""
+
+    def forms(name: str) -> set[str]:
+        for spelling in _spellings(name):
+            if spelling in _CANONICAL:
+                return set(_spellings(_CANONICAL[spelling]))
+        return set(_spellings(name))
+
+    return bool(forms(a) & forms(b))
+
+
+def _amount_in(amount: float, from_unit: str, to_unit: str, ingredient: str) -> float | None:
+    """The amount in another unit, or None when we can't convert it (we never guess)."""
+    try:
+        return convert_units(amount, from_unit, to_unit, ingredient)["amount"]
+    except ValueError:
+        return None
+
+
+def check_pantry(ingredients: list[Ingredient]) -> dict:
+    """Does the user have enough of each ingredient at home? Compares with the pantry, in the recipe's unit.
+
+    Per ingredient: "enough", "short" (some at home, not enough), "missing" (none at home) or "unknown"
+    (we can't compare the units, e.g. a cup of an ingredient whose weight we don't know). The same
+    ingredient listed twice is added up first, so it isn't counted against the pantry twice.
+    """
+    if not ingredients:
+        raise ValueError("There are no ingredients to check.")
+
+    needs: list[Ingredient] = []  # one entry per ingredient, duplicates added up when their units convert
+    for ing in ingredients:
+        _check_amount(ing["amount"])
+        for need in needs:
+            more = _amount_in(ing["amount"], ing["unit"], need["unit"], need["name"]) if _same_ingredient(ing["name"], need["name"]) else None
+            if more is not None:
+                need["amount"] = _round(need["amount"] + more)
+                break
+        else:
+            needs.append(dict(ing))
+
+    pantry = get_pantry()
+    items = []
+    for need in needs:
+        unit = need["unit"]
+        item: dict = {"name": need["name"], "needed": {"amount": need["amount"], "unit": unit}}
+        rows = [row for row in pantry if _same_ingredient(row["name"], need["name"])]
+        have, unclear = 0.0, []
+        for row in rows:
+            converted = _amount_in(row["amount"], row["unit"], unit, need["name"])
+            if converted is None:
+                unclear.append(f'{row["amount"]:g} {row["unit"]}')
+            else:
+                have += converted
+        if not rows:
+            item["status"], item["short_by"] = "missing", {"amount": need["amount"], "unit": unit}
+        elif unclear and have == 0:
+            item["status"] = "unknown"
+            item["note"] = f"At home: {', '.join(unclear)}. Can't compare that with {unit} without more data."
+        else:
+            item["have"] = {"amount": _round(have), "unit": unit}
+            if have + 0.01 >= need["amount"]:  # 0.01: the conversions are rounded to 2 decimals
+                item["status"] = "enough"
+            else:
+                item["status"] = "short"
+                item["short_by"] = {"amount": _round(need["amount"] - have), "unit": unit}
+            if unclear:
+                item["note"] = f"Not counted (units we can't compare): {', '.join(unclear)}."
+        items.append(item)
+
+    statuses = {item["status"] for item in items}
+    if statuses & {"missing", "short"}:
+        can_cook = False       # one missing ingredient is enough to say no, whatever the unknown ones are
+    else:
+        can_cook = None if "unknown" in statuses else True  # None = we can't tell
+    return {
+        "can_cook": can_cook,
+        "missing": [i["name"] for i in items if i["status"] == "missing"],
+        "short": [i["name"] for i in items if i["status"] == "short"],
+        "items": items,
+    }
