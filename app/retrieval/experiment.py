@@ -6,11 +6,14 @@ Strategies (same embedding model, cosine, no filters, same questions):
   A   sections        one chunk per section, about chunk with the front-matter overview
   A0  sections-plain  same, but without the overview header (shows what the overview adds)
   B   fixed-128       whole recipe cut every 128 tokens, 20 overlap (the naive baseline)
+  B1  fixed-128+ov    same, with the overview line, so the comparison with C is fair (review R2-4)
+  S   semantic        whole recipe (with overview) cut where the meaning of the next sentence changes:
+                      SemanticSplitterNodeParser, same embedding model, no LLM (review R2-1)
   C   whole-recipe    one chunk per recipe, overview included (what build_index does, decision D6)
   D   parent-child    search A's section chunks, send the whole recipe of each hit (deduplicated)
 
 Scores per question: right recipe in the results, right recipe + section (a B chunk counts for a
-section when it holds at least half of it; C and D hold every section), rank of the first right
+section when it holds at least half of it, so does an S chunk; C and D hold every section), rank of the first right
 chunk (MRR), and the characters sent to the LLM (the cost side). Results go to results/.
 """
 
@@ -19,7 +22,7 @@ import json
 from datetime import datetime
 
 from llama_index.core import Document, Settings, VectorStoreIndex
-from llama_index.core.node_parser import SentenceSplitter
+from llama_index.core.node_parser import SemanticSplitterNodeParser, SentenceSplitter
 
 from app.retrieval.build_index import ROOT, embed_model, parse_recipe, recipe_document, recipe_files, recipe_text, section_documents
 
@@ -47,20 +50,30 @@ def nodes_for(strategy: str):
                 d.set_content("\n".join([lines[0]] + lines[2:]))
     elif strategy == "C":
         return [recipe_document(p) for p in files]   # exactly what build_index stores
-    elif strategy == "B":
-        nodes = []
-        for p in files:
-            doc, spans = whole_recipe(p, False)
-            for n in SentenceSplitter(chunk_size=128, chunk_overlap=20).get_nodes_from_documents([doc]):
-                covered = [s for s, (a, b) in spans.items()
-                           if min(b, n.end_char_idx) - max(a, n.start_char_idx) >= (b - a) / 2]
-                n.metadata["sections"] = ",".join(covered)
-                n.excluded_embed_metadata_keys = list(n.metadata)
-                nodes.append(n)
-        return nodes
+    elif strategy in ("B", "B1"):
+        return split_whole_recipes(SentenceSplitter(chunk_size=128, chunk_overlap=20), with_overview=strategy == "B1")
+    elif strategy == "S":
+        # a cut where the distance between neighbouring sentences is in the top 5% (the LlamaIndex default)
+        splitter = SemanticSplitterNodeParser(buffer_size=1, breakpoint_percentile_threshold=95, embed_model=Settings.embed_model)
+        return split_whole_recipes(splitter, with_overview=True)
     for d in docs:
         d.metadata["sections"] = d.metadata["section"]
     return SentenceSplitter(chunk_size=512, chunk_overlap=50).get_nodes_from_documents(docs)
+
+
+def split_whole_recipes(splitter, with_overview: bool) -> list:
+    """Cuts each whole recipe with the splitter and notes which sections each piece holds (at least half)."""
+    nodes = []
+    for p in recipe_files():
+        doc, spans = whole_recipe(p, with_overview)
+        for n in splitter.get_nodes_from_documents([doc]):
+            start = n.start_char_idx if n.start_char_idx is not None else doc.text.find(n.get_content())
+            end = start + len(n.get_content())
+            covered = [s for s, (a, b) in spans.items() if min(b, end) - max(a, start) >= (b - a) / 2]
+            n.metadata["sections"] = ",".join(covered)
+            n.excluded_embed_metadata_keys = list(n.metadata)
+            nodes.append(n)
+    return nodes
 
 
 def full_texts() -> dict[str, str]:
@@ -97,11 +110,11 @@ def run(strategy: str, index: VectorStoreIndex, questions: list[dict], k: int, p
 def main() -> None:
     Settings.llm = None
     Settings.embed_model = embed_model()
-    qs = [json.loads(line) for line in (ROOT / "data/eval/questions.jsonl").read_text().splitlines() if line.strip()]
+    qs = [json.loads(line) for line in (ROOT / "data/eval/questions.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     qs = [q for q in qs if q["expected_route"] == "rag" and q["recipe_id"] and q["section"]]
     parents = full_texts()
     out = []
-    for strategy in ("A", "A0", "B", "C", "D"):
+    for strategy in ("A", "A0", "B", "B1", "S", "C", "D"):
         nodes = nodes_for(strategy)
         index = VectorStoreIndex(nodes)   # in memory: the experiment never touches chroma_db/
         for k in KS:
