@@ -15,7 +15,7 @@ Read first: Ryan's handover [`handovers/eval-ui.md`](handovers/eval-ui.md), Dany
 | 3. Ragas | ✅ works, rerun 10 Dec · hand check drafted (I still check it) · second set-up waits for #14 |
 | 4. Failure log | ✅ rerun 10 Dec on the round 2 agent; 2 agent bugs for Ryan |
 | 5. UI | ✅ 5.1–5.3 done (tested headless, not yet by hand in the VM) · 5.4/5.5 cut |
-| 6. Reranker before/after | ⏳ waits for Ivayla |
+| 6. Reranker before/after | ⏳ before = 10 Dec run · after waits for #14 (Ivayla's key) |
 | 7. Hand-in | ⏳ agent handover, report, slides |
 
 Steps 1–5 are in PR #11. Main merged in on 10 Dec (#16, #17).
@@ -123,7 +123,9 @@ Grade: "Telemetry, local pipeline and UI" 10%. Brief MVP: a local UI with chat, 
 - **B. Follow-up:** **rename to "Ask another question"** (my pick: the brief doesn't ask for multi-turn chat), or ask Ryan for chat history in the agent.
 
 ### 6. Reranker before/after (with Ivayla)
-- [ ] One `--label`ed run per set-up: hit@k, MRR, Ragas, context tokens. Report honestly if the gain is small
+- [x] Before: the 10 Dec run `eval_20261210_132531` (round 2 agent, no reranker), not the 8 Dec one: that was the round 1 agent (k=2, named dishes filtered), so it would count the agent fixes as reranker gain
+- [ ] After: Ivayla runs `--ragas --label "reranker"` on her own Groq key once #14 is on main (reranker on by default). Note which other PRs landed in between (#20 fixes rya-q2's crash) and compare question by question
+- [ ] Compare hit@k, MRR, Ragas, context tokens. Report honestly if the gain is small
 
 ### 7. Hand-in
 - [ ] `docs/handovers/agent.md` for Ryan (my round 1 part, still owed)
