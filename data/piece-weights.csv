@@ -1,5 +1,6 @@
 unit,canonical_name,aliases,amount,base,note
 clove,garlic,,5,g,approx.
+piece,garlic,garlic bulb; garlic head; head of garlic,50,g,"approx., one whole bulb of about 10 cloves (10 x 5 g), Claude's estimate, to verify"
 thumb,ginger,,15,g,"approx., a piece about 3 cm long"
 piece,onion,,150,g,"medium, approx."
 piece,tomato,,120,g,"medium, approx."

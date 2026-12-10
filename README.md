@@ -31,7 +31,7 @@ Everything returns **fake data** for now. Each part swaps its fake for the real 
 ## Layout
 - `app/contracts.py` → shared data shapes. Change only with a team OK + `docs/decisions.md`.
 - `app/retrieval/` → recipes to chunks to Chroma, `retrieve()`.
-- `app/mcp_server/` → abroad-pantry: `convert_units`, `scale_recipe`, `find_substitute`, pantry resource.
+- `app/mcp_server/` → abroad-pantry: `convert_units`, `scale_recipe`, `find_substitute`, `check_pantry` (enough at home?), `check_equipment` (right kitchen tools?), `check_allergens` (named dishes vs allergens or diet), pantry resource.
 - `app/agent/` → LangGraph router and nodes, `agent()`.
 - `app/evaluation/` → test questions, routing/retrieval checks, Ragas.
 - `app/ui/` → Streamlit page.
