@@ -3,6 +3,7 @@
     python -m pytest tests
 """
 
+from app.evaluation.failures import cause
 from app.evaluation.questions import QUESTIONS, check
 from app.evaluation.scoring import expected_numbers, score, summarise
 
@@ -43,6 +44,31 @@ def test_a_tool_call_that_failed_is_not_a_correct_call():
     assert row["tools_ok"] is False and row["failed_at"] == "tool" and row["called_tools"] == "convert_units (error)"
 
 
+def test_a_tool_error_fails_even_without_expected_tools():
+    q = CONVERT | {"expected_tools": None}
+    row = score(q, result(route="tool", chunks=[], tools=["convert_units"], error="ValueError: unknown unit"))
+    assert row["tools_ok"] is False and row["failed_at"] == "tool"
+
+
+def test_a_whole_recipe_chunk_counts_as_every_section():
+    row = score(QUESTION, result(chunks=[("rya-pilau", "all"), ("rya-chapati", "all")]))
+    assert row["hit_rank"] == 2 and row["failed_at"] == ""
+
+
+def test_a_list_question_needs_every_recipe_in_the_top_k():
+    q = QUESTION | {"recipe_ids": ["rya-chapati", "rya-ugali"]}
+    row = score(q, result(chunks=[("rya-chapati", "all"), ("rya-pilau", "all")]))
+    assert row["hit"] is False and row["hit_rank"] == 1 and row["missing"] == "rya-ugali" and row["failed_at"] == "retrieval"
+    assert score(q, result(chunks=[("rya-ugali", "all"), ("rya-chapati", "all")]))["hit"] is True
+
+
+def test_the_cause_is_the_first_broken_step_then_ragas():
+    assert cause({"failed_at": "answer", "faithfulness": "0.2"}) == "generation"
+    assert cause({"failed_at": "", "context_recall": "0.5", "faithfulness": "0.5"}) == "retrieval"
+    assert cause({"failed_at": "", "context_recall": "1.0", "faithfulness": "0.714"}) == "generation"
+    assert cause({"failed_at": "", "context_recall": "", "faithfulness": "1.0"}) == ""
+
+
 def test_free_text_answers_are_not_number_checked():
     # "Rest it for half an hour" is right in other words; Ragas judges free text in round 2
     assert score(QUESTION, result(answer="Rest it for half an hour."))["numbers_ok"] is None
@@ -59,6 +85,12 @@ def test_numbers_in_brackets_are_an_alternative_and_500_equals_500_0():
     assert score(q, result(route="tool", chunks=[], tools=["convert_units"], answer="That is 500.0 ml."))["numbers_ok"]
 
 
+def test_numbers_within_2_percent_count():
+    q = CONVERT | {"expected_answer": "About 333 g."}
+    assert score(q, result(route="tool", chunks=[], tools=["convert_units"], answer="333.33 g"))["numbers_ok"]
+    assert not score(q, result(route="tool", chunks=[], tools=["convert_units"], answer="320 g"))["numbers_ok"]
+
+
 def test_checks_that_do_not_apply_stay_empty():
     chat_q = QUESTION | {"expected_route": "chat", "recipe_id": None, "section": None, "expected_answer": "A greeting"}
     row = score(chat_q, result(route="chat", chunks=[]))
@@ -70,6 +102,13 @@ def test_summary_counts_only_questions_where_a_check_applies():
     summary = summarise([score(QUESTION, result()), score(chat_q, result(route="rag", chunks=[]))])
     assert summary["routing"] == (1, 2) and summary["hit"] == (1, 1) and summary["mrr"] == 1.0
     assert summary["failed_at"] == {"routing": 1}
+    assert summary["judged"] == 0 and summary["faithfulness"] is None
+
+
+def test_ragas_averages_skip_questions_that_were_not_judged():
+    judged = [score(QUESTION, result()) | {"faithfulness": 1.0, "context_recall": 0.5}, score(QUESTION, result())]
+    summary = summarise(judged + [score(QUESTION, result()) | {"faithfulness": 0.5}])
+    assert summary["judged"] == 2 and summary["faithfulness"] == 0.75 and summary["context_recall"] == 0.5
 
 
 def test_the_checker_catches_bad_lines(tmp_path):
@@ -80,10 +119,12 @@ def test_the_checker_catches_bad_lines(tmp_path):
         '{"id": "b", "question": "q"}',
         'not json',
         '{"id": "c", "question": "q", "expected_answer": "x", "expected_route": "tool", "recipe_id": null, "section": null, "expected_tools": ["oven"]}',
+        '{"id": "d", "question": "q", "expected_answer": "x", "expected_route": "rag", "recipe_id": "rya-chapati", "section": "about", "recipe_ids": ["rya-ugali"]}',
     ]), encoding="utf-8")
     _, errors, _ = check(bad)
     text = " | ".join(errors)
-    for problem in ["expected_route must be", "used twice", "section must be", "missing", "not valid JSON", "unknown tool"]:
+    for problem in ["expected_route must be", "used twice", "section must be", "missing", "not valid JSON", "unknown tool",
+                    "recipe_ids must be"]:
         assert problem in text, problem
 
 

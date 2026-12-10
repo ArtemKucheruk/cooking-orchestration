@@ -51,8 +51,13 @@ def check(path: Path = QUESTIONS) -> tuple[list[dict], list[str], list[str]]:
             errors.append(f"{where}: unknown tool {', '.join(sorted(unknown))}")
         if q["expected_route"] == "rag" and not (q["recipe_id"] and q["section"]):
             warnings.append(f"{where}: rag question without recipe_id + section, so retrieval can't be scored")
-        if q["recipe_id"] and q["recipe_id"] not in recipe_ids:
-            warnings.append(f"{where}: recipe {q['recipe_id']} is not in data/recipes yet")
+        needed = q.get("recipe_ids")  # list questions: every recipe the answer needs (scoring.py)
+        if needed is not None and not (isinstance(needed, list) and q["recipe_id"] in needed):
+            errors.append(f"{where}: recipe_ids must be a list that includes recipe_id")
+            needed = None
+        for rid in dict.fromkeys(filter(None, [q["recipe_id"], *(needed or [])])):
+            if rid not in recipe_ids:
+                warnings.append(f"{where}: recipe {rid} is not in data/recipes yet")
         questions.append(q)
     return questions, errors, warnings
 

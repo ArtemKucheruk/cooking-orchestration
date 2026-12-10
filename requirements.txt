@@ -19,3 +19,5 @@ langchain-groq
 # ragas
 sentence-transformers     # cross-encoder reranker (bge-reranker-base, ~1.1 GB download on first use)
 rank-bm25                 # keyword search for the hybrid switch in retriever.py
+ragas>=0.4,<0.5          # eval: metrics.collections API (0.3 and older differ)
+# sentence-transformers   # cross-encoder reranker
