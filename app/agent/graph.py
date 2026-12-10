@@ -34,7 +34,7 @@ from dotenv import load_dotenv
 from fastmcp import Client
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing_extensions import TypedDict
 
 from app.contracts import AgentResult, Chunk, Filters, Route, ToolCall
@@ -157,7 +157,14 @@ class RouterOut(BaseModel):
     vegetarian: bool | None
     vegan: bool | None
     max_total_min: int | None
-    exclude_allergens: list[Literal[EU14]]  # an enum, so the model can't send a name our recipes don't use
+    exclude_allergens: list[Literal[EU14]] | None  # an enum, so the model can't send a name our recipes don't use
+
+    @field_validator("exclude_allergens", mode="before")
+    @classmethod
+    def no_allergens_is_empty(cls, v):
+        # The prompt says "null or []" and the model does send null; Groq rejects the whole call when the schema
+        # doesn't allow it (10 Dec eval, rya-q2). So null is allowed in the schema and becomes [] here.
+        return [] if v is None else v
 
 
 ROUTER_PROMPT = """You route questions for a cooking assistant that knows our team's family recipes from
@@ -293,7 +300,9 @@ suggest Belgian supermarket substitutes. Reply briefly and friendly. Do not stat
 def context_message(state: State) -> str:
     """The question with everything the earlier steps found, in a delimited block (data, not instructions)."""
     parts = [f"[Recipe: {c['title']}]\n{c['text']}" for c in state.get("chunks", [])]
-    parts += [f"[Tool {c['name']}] " + (f"error: {c['error']}" if c["error"] else json.dumps(c["result"], ensure_ascii=False))
+    # the tool's input goes in too: "500 ml" alone doesn't say it answers "2 Kenyan glasses" (10 Dec eval, q-example-2)
+    parts += [f"[Tool {c['name']}({json.dumps(c['args'], ensure_ascii=False)})] "
+              + (f"error: {c['error']}" if c["error"] else json.dumps(c["result"], ensure_ascii=False))
               for c in state.get("tool_calls", []) if c["name"] != PANTRY_URI]
     if state.get("uses_pantry"):
         parts.append("[Pantry: what the user has at home] " + (pantry_text(state.get("pantry", [])) or "could not be read"))
