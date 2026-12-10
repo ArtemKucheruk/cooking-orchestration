@@ -157,7 +157,9 @@ class RouterOut(BaseModel):
     vegetarian: bool | None
     vegan: bool | None
     max_total_min: int | None
-    exclude_allergens: list[Literal[EU14]]  # an enum, so the model can't send a name our recipes don't use
+    # an enum, so the model can't send a name our recipes don't use. Nullable like the other filters: the
+    # prompt says "null or []", and Groq refuses a null here otherwise (rya-q2, Danylo's real run, 10 Dec)
+    exclude_allergens: list[Literal[EU14]] | None
 
 
 ROUTER_PROMPT = """You route questions for a cooking assistant that knows our team's family recipes from
@@ -212,10 +214,18 @@ def filters_from(r: RouterOut) -> Filters:
 
 
 def router(state: State) -> State:
-    out = router_llm().invoke([SystemMessage(ROUTER_PROMPT), HumanMessage(state["question"])])
-    usage = [out["raw"].usage_metadata or {}]
+    from groq import BadRequestError  # here, like ChatGroq in llm(): importing the agent stays light
+    try:
+        out = router_llm().invoke([SystemMessage(ROUTER_PROMPT), HumanMessage(state["question"])])
+    except BadRequestError as e:
+        # Groq checks the strict schema itself and refuses output that breaks it. Only that one is caught:
+        # any other 400 (e.g. a schema Groq won't take) must fail loudly, not become unfiltered searches.
+        if "json_validate_failed" not in str(e):
+            raise
+        out = {"raw": None, "parsed": None}
+    usage = [out["raw"].usage_metadata or {}] if out["raw"] else []
     r = out["parsed"]
-    if r is None:  # unparseable output: a plain recipe search is the safest default
+    if r is None:  # unparseable or refused output: a plain recipe search is the safest default
         return {"route": "rag", "filters": {}, "needs_tool": False, "several_dishes": False, "uses_pantry": False,
                 "usage": usage}
     return {"route": r.route, "filters": filters_from(r), "needs_tool": r.route == "rag" and r.needs_tool,
