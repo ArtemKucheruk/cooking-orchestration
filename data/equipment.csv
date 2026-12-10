@@ -1,0 +1,17 @@
+equipment,aliases,workaround,note
+hob,stove; stovetop; cooktop; burner; hot plate,,every recipe that is cooked on the stove
+saucepan,pot; cooking pot; large pot; casserole; sufuria; dutch oven,"a deep frying pan with a lid works for small amounts",8 recipes use a pot
+frying pan,skillet; pan; saute pan; sauté pan,"a wide saucepan works for stewing, but fried food will not brown as well",7 recipes use a pan
+oven,baking oven; oven grill,"a heavy frying pan with a tight lid on low heat can bake flat, thin things (to verify per recipe); otherwise this recipe needs an oven",5 recipes bake in the oven; the workaround is Claude's suggestion
+baking dish,baking tray; baking sheet; baking pan; cake tin; loaf tin; tin,"any oven-safe dish of about the same size; line a tray with baking paper",4 recipes
+charcoal grill,charcoal; barbecue; bbq; grill,"the oven grill at 220 °C or a ridged grill pan on the hob; you lose some smoke flavour",2 Kenyan recipes say so themselves
+mixing bowl,bowl; large bowl; salad bowl,"a deep plate or a clean pot",7 recipes
+whisk,egg whisk; balloon whisk,"a fork",3 recipes
+sieve,strainer; colander,"a clean cloth or coffee filter (the tvorog recipe hangs it in a cloth)",2 recipes
+grater,box grater; cheese grater,"chop very finely with a knife",11 recipes
+lid,pot lid; cover,"a plate or a baking tray that fits over the pot",5 recipes
+knife,kitchen knife; chef knife,,23 recipes
+chopping board,cutting board; board,,
+microwave,microwave oven,,not used by any recipe yet; here so a student can list it
+kettle,electric kettle,,not used by any recipe yet; here so a student can list it
+rice cooker,,,not used by any recipe yet; here so a student can list it
