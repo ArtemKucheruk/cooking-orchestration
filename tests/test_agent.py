@@ -15,8 +15,11 @@ import subprocess
 import sys
 import types
 
+import httpx
 import pytest
+from groq import BadRequestError
 from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.utils.function_calling import convert_to_json_schema
 
 from app.agent import graph as g
 from app.evaluation.questions import QUESTIONS
@@ -116,7 +119,8 @@ def test_mcp_calls_also_work_inside_a_running_event_loop():
 # --- router ---
 
 def test_the_router_can_only_send_eu14_allergen_names():
-    allowed = g.RouterOut.model_json_schema()["properties"]["exclude_allergens"]["items"]["enum"]
+    field = g.RouterOut.model_json_schema()["properties"]["exclude_allergens"]
+    allowed = next(s for s in field["anyOf"] if s["type"] == "array")["items"]["enum"]
     assert "tree nuts" in allowed and "peanuts" in allowed and "nuts" not in allowed
 
 
@@ -124,6 +128,44 @@ def test_only_asked_filters_are_passed_on():
     r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, dish_names=[],
                     vegetarian=None, vegan=True, max_total_min=30, exclude_allergens=["tree nuts", "peanuts", "tree nuts"])
     assert g.filters_from(r) == {"vegan": True, "max_total_min": 30, "exclude_allergens": ["tree nuts", "peanuts"]}
+
+
+def test_a_null_allergen_list_is_allowed_and_means_no_filter():
+    # rya-q2 on the real model: the model wrote "exclude_allergens": null and Groq refused it (array only)
+    sent_to_groq = convert_to_json_schema(g.RouterOut, strict=True)["properties"]["exclude_allergens"]
+    assert {"type": "null"} in sent_to_groq["anyOf"]
+    r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, dish_names=[],
+                    vegetarian=None, vegan=True, max_total_min=30, exclude_allergens=None)
+    assert g.filters_from(r) == {"vegan": True, "max_total_min": 30}
+
+
+class RefusingRouter:
+    """Stands in for the router call when Groq answers 400 with the given error code."""
+
+    def __init__(self, code):
+        self.code = code
+
+    def invoke(self, messages):
+        body = {"error": {"message": "refused", "type": "invalid_request_error", "code": self.code}}
+        request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+        raise BadRequestError(f"Error code: 400 - {body}", response=httpx.Response(400, request=request, json=body), body=body)
+
+
+def test_router_output_groq_refuses_is_a_plain_search_not_a_crash(fake, monkeypatch):
+    install, calls = fake
+    install()
+    monkeypatch.setattr(g, "router_llm", lambda: RefusingRouter("json_validate_failed"))
+    result = g.agent("Which soups are vegan?")
+    assert result["route"] == "rag" and result["answer"] == "Here you go."
+    assert calls[0][1:] == (None, 1)  # no filters, one recipe: the same default as unparseable output
+
+
+def test_other_groq_errors_in_the_router_still_fail_loudly(fake, monkeypatch):
+    install, _ = fake
+    install()
+    monkeypatch.setattr(g, "router_llm", lambda: RefusingRouter("invalid_request_error"))
+    with pytest.raises(BadRequestError):
+        g.agent("Which soups are vegan?")
 
 
 def test_no_eval_question_is_copied_into_a_prompt():
