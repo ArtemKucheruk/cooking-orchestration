@@ -5,6 +5,21 @@ Freeze **Wed 9 Dec evening** · report and slides Thu 10 · submit Fri 11 (aim n
 
 Read first: Ryan's handover [`handovers/eval-ui.md`](handovers/eval-ui.md), Danylo's review on PR #8, [`round2-watchlist.md`](round2-watchlist.md).
 
+## Where I am (8 Dec evening)
+
+| Step | Status |
+|---|---|
+| 0. Handover and setup | ✅ done |
+| 1. Make the scores right | ✅ done |
+| 2. First real run | ✅ done |
+| 3. Ragas | ✅ works · open: hand check of ~5 scores, second set-up |
+| 4. Failure log | ✅ done · open: rerun with the new list labels, pantry question |
+| 5. UI | ⏳ next: tasks 5.1–5.3 before the freeze |
+| 6. Reranker before/after | ⏳ waits for Ivayla |
+| 7. Hand-in | ⏳ agent handover, report, slides |
+
+Steps 1–4 are in PR #11 (3 commits), waiting for Ivayla's review.
+
 ## What is expected
 
 - **Grade:** Evaluation and diagnosis 20% + Telemetry, local pipeline and UI 10%.
@@ -14,6 +29,12 @@ Read first: Ryan's handover [`handovers/eval-ui.md`](handovers/eval-ui.md), Dany
 - **Report:** about 1 page in first person on each of my parts (agent + eval/UI), plus 2–3 slides. I write it myself (GENAI rule 4).
 
 ## Steps
+
+### 0. Handover and setup ✅ 8 Dec
+- [x] Checked the team Drive (project plan, work plan, Part A research: unchanged since 3 Dec) against my round 2 part
+- [x] Ryan's handover PDF → [`handovers/eval-ui.md`](handovers/eval-ui.md), PDF deleted
+- [x] Branch `r2/eval-ui-artem`; PR #11 opened with steps 1–4
+- [x] Watch list kept up to date: FIX-2 and the eval row ticked, progress on the Ragas row, new row for the art-q5 unit bug (Danylo)
 
 ### 1. Make the scores right ✅ 8 Dec
 - [x] hit@k accepts whole-recipe chunks (`section == "all"`, D6): `scoring.py` `hit_rank`
@@ -41,7 +62,7 @@ All 4 misses, the start of the failure log (step 4):
 
 The numbers misses are rya-q4 and art-q5, which broke earlier. When the route and filters are right, retrieval found the recipe in 8 of 8 cases.
 
-### 3. Ragas (biggest missing MVP item)
+### 3. Ragas (biggest missing MVP item) ✅ 8 Dec (hand check + second set-up open)
 - [x] `ragas>=0.4,<0.5` in `requirements.txt`; judge = the agent's model `openai/gpt-oss-20b` on Groq (one LLM for everything first), through Groq's OpenAI-compatible endpoint because Ragas' instructor adapter rejects the groq client
 - [x] `app/evaluation/judge.py` + `run_eval --ragas`: Context Precision (with reference), Context Recall, Faithfulness per question, in the same CSV/JSON. Only questions with retrieved chunks; tools stay exact-match
 - [x] Judge answers cached in `results/ragas_cache` (a rerun of the same answers is free); 2 new tests, 65 pass
@@ -74,17 +95,39 @@ Hand-check: rya-q1 (all 1.0), rya-q2 and dan-q3 (precision 0 despite rank 1), iv
 Found while reading the answers: art-q4 calls sukuma wiki Ukrainian and dan-q2 calls two sides "main dishes" (generation errors the automatic cause doesn't show), and dan-q4 is a Ragas artefact. Details in the failure log.
 
 ### 5. UI
-- [ ] Test Live mode against the real agent; make it the default
-- [ ] Delete `app/ui/mock_agent.py` (also used by `run_eval --mock` and the example buttons)
-- [ ] Show TTFT once Ryan streams the answer step
-- [ ] If time: a chunking / reranker switch for the demo
+Grade: "Telemetry, local pipeline and UI" 10%. Brief MVP: a local UI with chat, chunks, MCP calls and live telemetry. It is also what the examiners see in the demo.
+
+**What Ryan built** (`streamlit run app/ui/app.py`):
+- [x] Cover with a question box and 6 example buttons
+- [x] One section per question: the question as a heading, source cards (recipe · section · score), the answer
+- [x] Tool results drawn as cards (scaled list, Belgian swaps, converted amount), plus the top recipe's ingredient list with the Belgian swap under hard-to-find items
+- [x] "Sources and details": route, every chunk with score and text, MCP calls with arguments, telemetry (first token vs total, tokens, model)
+- [x] Sidebar: Mock data / Live agent switch, session totals (questions, tokens, average latency, latency chart)
+
+**Gaps found in the code (8 Dec):**
+- Mock is the default (`default="Mock data"`), and Live mode was never tested against the real agent. The sidebar still says the live agent is "still fake until round 1".
+- The "streaming" is a typing effect: `stream_words()` shows the finished answer word by word with an 18 ms pause. **Don't call it streaming in the oral.** Real TTFT needs the agent to stream (AGENT-3, Ryan); until then the details show "no first-token time".
+- "Ask a follow-up…" isn't one: the agent answers each question alone, with no memory, so "and for 2 people?" fails.
+- "MCP tool calls" aren't MCP yet: the agent imports the tool functions directly (watch list, Ryan + Danylo). The label becomes true when they wire MCP in.
+- With whole-recipe chunks every source card says "all" as the section.
+
+**Tasks, in order** (5.1–5.3 before the freeze; 5.5 is the first thing to cut):
+- [ ] **5.1 Live by default, tested.** Default to Live; ask the example questions and some test questions in the VM; check real chunks, real tool result shapes (`ScaledIngredient` has a `note` the card ignores), and errors (no key, Groq down). Small
+- [ ] **5.2 Honest labels.** Fix the sidebar text, rename "Ask a follow-up…" (decision B), hide the section when it is "all". Small
+- [ ] **5.3 Remove the mock.** Move the 6 example questions into `app.py`; drop `run_eval --mock` or point it at the fallback (decision A); delete `app/ui/mock_agent.py`. Small, mostly deletion
+- [ ] **5.4 Real TTFT** once Ryan's answer step streams. Agree with him today how the agent hands over the stream (e.g. a function that yields the answer text), then feed it to `st.write_stream` and drop the typing effect. Medium, depends on Ryan
+- [ ] **5.5 Chunking / reranker switch** for the demo, if there is time. Needs `retrieve()` to take a setting. Medium, depends on Ivayla
+
+**Decisions (mine to take):**
+- **A. A fallback for the demo?** The live demo needs Groq (free quota, network); if it fails, the page shows an error. Options: delete the mock completely (Ryan's handover), keep it hidden as "offline demo", or **replace it with recorded real answers from an eval run** (my pick: honest and small).
+- **B. Follow-up:** **rename to "Ask another question"** (my pick: the brief doesn't ask for multi-turn chat), or ask Ryan for chat history in the agent.
 
 ### 6. Reranker before/after (with Ivayla)
 - [ ] One `--label`ed run per set-up: hit@k, MRR, Ragas, context tokens. Report honestly if the gain is small
 
 ### 7. Hand-in
 - [ ] `docs/handovers/agent.md` for Ryan (my round 1 part, still owed)
-- [ ] AI log entries in `docs/logs/artem.md`
+- [x] AI log entries in `docs/logs/artem.md` for steps 1–4 (drafted; check they read like me). Keep adding as I go
 - [ ] Report section + slides (Thu 10)
 - [ ] Notebook: nobody owns it yet (watch list)
 
@@ -93,7 +136,7 @@ Found while reading the answers: art-q4 calls sukuma wiki Ukrainian and dan-q2 c
 | Metric | Meaning | Needs an LLM |
 |---|---|---|
 | Routing | the router picked the expected route (rag / tool / chat) | no |
-| hit@k | the labelled recipe is in the top k chunks | no |
+| hit@k | the labelled recipe is in the top k chunks; for list questions every recipe in `recipe_ids` (D7) | no |
 | MRR | average of 1 / rank of the first right chunk (1st → 1, 2nd → 0.5, missed → 0) | no |
 | Context Precision | are the retrieved chunks relevant, and are the relevant ones ranked high? | yes |
 | Context Recall | did retrieval bring everything the reference answer needs? | yes |
