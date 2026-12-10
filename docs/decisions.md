@@ -56,6 +56,13 @@ Keep it short: one entry is a few lines, not an essay.
 - Revisit if: recipes get much longer (then sections or parent-child win), or the corpus grows past ~50 recipes.
 - Status: needs a team OK (the `"all"` section changes the contract and one line in the eval's hit@k).
 
+### D7: List questions name every recipe they need (2026-12-08, Artem, proposal)
+- Decision: a test question that needs several recipes ("which dishes are vegan?") gets `recipe_ids`, a list of every recipe the answer needs, next to `recipe_id` (the main one, which must be in the list). Hit@k for it = all of them in the top k; the rank and MRR still use `recipe_id`. Labelled now: rya-q2, iva-q4, dan-q2, dan-q3 (checked against the recipe front matter); art-q4 has one answer (hrechka), so it only got its missing section.
+- Why: with one `recipe_id` a list question counted as a hit when 1 of 4 dishes came back (dan-q3: hit at rank 1, answer names 1 of 3 dishes). Now hit@k shows that k=2 can't answer list questions, which is the case for D5.
+- Rejected: scoring list questions from the front matter, because it needs a second label format; leaving them unlabelled, because then hit@k says nothing about them and only Ragas recall does.
+- Evidence: `tests/test_evaluation.py` (a list question needs every recipe); `docs/failure-log.md`. `TestQuestion` in `contracts.py` is unchanged (`recipe_ids` is optional, like `expected_tools`), and `app/retrieval/experiment.py` still reads only `recipe_id`.
+- Status: needs a team OK.
+
 ### D9: The agent talks to the abroad-pantry server over MCP, in-process by default (2026-12-08, Ryan, proposal)
 - Decision: `app/agent/graph.py` uses `fastmcp.Client` for everything MCP: the tools the LLM gets come from the server's `list_tools`, calls go through `call_tool`, and the pantry is read with `read_resource("pantry://inventory")`. By default the client runs the server object in the same process (FastMCP's in-memory transport, still MCP messages). With `MCP_URL` set (e.g. `http://localhost:8000/mcp`) it uses the HTTP server instead. `agent()` stays synchronous; the async client runs inside it (in a worker thread when an event loop is already running, e.g. in a notebook).
 - Why: the brief asks for an MCP connection, and the agent should not import `tools.py`. In-process by default means the eval, the UI and the notebook work without starting a second process; HTTP is one environment variable away for the demo. A failed call is an error result, not an exception (D3), so its text goes into `ToolCall.error`.

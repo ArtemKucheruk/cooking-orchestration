@@ -5,8 +5,10 @@
 Start: one big question box under the cover. Each question then becomes a section:
 the question as a headline, the sources it used, the answer, food-shaped tool results
 and "Ask next" suggestions. "Sources and details" under each answer shows the retrieved
-chunks, the MCP tool calls and the telemetry, as the brief asks. Runs on mock data until
-the real agent exists: switch "Data" in the sidebar to "Live agent".
+chunks, the MCP tool calls and the telemetry, as the brief asks.
+
+"Live agent" (default) runs app/agent/graph.py on Groq and saves each answer to
+data/demo_answers.json. "Recorded answers" replays those, for a demo without Groq.
 """
 
 import base64
@@ -23,10 +25,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # so `app` imports
 import streamlit as st
 import yaml
 
-from app.ui.mock_agent import EXAMPLES, mock_agent
-
 UI_DIR = Path(__file__).parent
 DATA_DIR = UI_DIR.parents[1] / "data"
+RECORDED = DATA_DIR / "demo_answers.json"  # question -> AgentResult, written by Live mode
+
+# Shown as example buttons: (label, question)
+EXAMPLES = [
+    ("From our recipes", "How long does chapati dough rest before rolling?"),
+    ("Find a dish", "Which of our dishes are vegan and ready in under 30 minutes?"),
+    ("Swap an ingredient", "I can't find sukuma wiki in Belgium. What can I use instead?"),
+    ("Scale a recipe", "The pilau is for 6 people. How much rice and beef do I need for 2?"),
+    ("Convert a measure", "How many grams is 3 cups of flour?"),
+    ("From Bulgaria", "What can I use instead of sirene for banitsa?"),
+]
 
 st.set_page_config(page_title="Lord of the Wings", page_icon="🍗", layout="wide", initial_sidebar_state="collapsed")
 st.markdown(f"<style>{(UI_DIR / 'style.css').read_text()}</style>", unsafe_allow_html=True)
@@ -52,6 +63,11 @@ def stream_words(text: str):
         time.sleep(0.018)
 
 
+def with_section(chunk: dict) -> str:
+    """ "Banitsa · method", or only the title for a whole-recipe chunk (section "all", D6)."""
+    return chunk["title"] if chunk["section"] == "all" else f'{chunk["title"]} · {chunk["section"]}'
+
+
 def amount(item: dict) -> str:
     return f'{item["amount"]:g} {item.get("unit", "")}'.strip()
 
@@ -63,7 +79,8 @@ def tool_card(call: dict) -> str:
     args, res = call["args"], call["result"]
     try:
         if call["name"] == "scale_recipe":
-            rows = "".join(f'<div class="row"><span>{esc(i["name"])}</span><span class="amt">{esc(amount(i))}</span></div>' for i in res)
+            rows = "".join(f'<div class="row"><span>{esc(i["name"])}</span><span class="amt">{esc(amount(i))}</span></div>'
+                           + (f'<div class="sub">{esc(i["note"])}</div>' if i.get("note") else "") for i in res)
             return (f'<div class="rich"><div class="rich-k">Scaled from {args["from_servings"]:g} to '
                     f'{args["to_servings"]:g} people</div>{rows}</div>')
         if call["name"] == "convert_units":
@@ -134,7 +151,7 @@ def details_html(result: dict) -> str:
     if result["chunks"]:
         parts.append('<div class="d-label">Retrieved chunks</div>')
         for rank, c in enumerate(result["chunks"], start=1):
-            parts.append(f'<div class="d-chunk"><div class="d-head"><b>{rank}. {esc(c["title"])} · {esc(c["section"])}</b>'
+            parts.append(f'<div class="d-chunk"><div class="d-head"><b>{rank}. {esc(with_section(c))}</b>'
                          f'<span>{esc(c["recipe_id"])} · score {c["score"]:.2f}</span></div>'
                          f'<details><summary>Show text</summary><div class="d-text">{esc(c["text"])}</div></details></div>')
     if result["tool_calls"]:
@@ -151,18 +168,31 @@ def details_html(result: dict) -> str:
     return "".join(parts)
 
 
+def recorded() -> dict:
+    return json.loads(RECORDED.read_text(encoding="utf-8")) if RECORDED.exists() else {}
+
+
 def run_agent(question: str, source: str) -> dict | None:
-    """Ask the (mock or live) agent and keep the answer in the history."""
-    try:
-        with st.spinner("Cooking up an answer…"):
-            if source == "Mock data":
-                result = mock_agent(question)
-            else:  # imported only here: the real agent connects to Groq when it loads (needs a key in .env)
+    """Ask the live agent (and record its answer), or replay a recorded one; keep it in the history."""
+    if source == "Recorded answers":
+        result = recorded().get(question)
+        if result is None:
+            st.warning("No recorded answer for this question. Recorded mode only knows questions asked "
+                       "before in Live mode: try one of the example buttons.")
+            return None
+    else:
+        try:
+            with st.spinner("Cooking up an answer…"):
+                # imported only here: the real agent connects to Groq when it loads (needs a key in .env)
                 from app.agent.graph import agent as live_agent
                 result = live_agent(question)
-    except Exception as error:  # the live agent can fail (Groq, MCP server down)
-        st.error(f"Something went wrong in the kitchen: {error}")
-        return None
+        except Exception as error:  # the live agent can fail (no key, Groq down, rate limit)
+            st.error(f"Something went wrong in the kitchen: {error}. "
+                     "Switch to \"Recorded answers\" in the sidebar to replay earlier answers.")
+            return None
+        # ponytail: one JSON file rewritten per answer; fine for a demo, not for many users
+        RECORDED.write_text(json.dumps(recorded() | {question: result}, indent=1, ensure_ascii=False, default=str),
+                            encoding="utf-8")
     history.append({"question": question, "result": result, "source": source})
     return result
 
@@ -177,7 +207,7 @@ def section(turn: dict, i: int, stream: bool = False) -> None:
     result = turn["result"]
     with st.container(key=f"ans-{i}"):
         st.markdown(f'<div class="q-title">{esc(turn["question"])}</div>', unsafe_allow_html=True)
-        cards = [f'<div class="srccard"><b>{esc(c["title"])}</b><span>{esc(c["section"])} · {c["score"]:.2f}</span></div>'
+        cards = [f'<div class="srccard"><b>{esc(c["title"])}</b><span>{"" if c["section"] == "all" else esc(c["section"]) + " · "}{c["score"]:.2f}</span></div>'
                  for c in result["chunks"][:4]]
         cards += [f'<div class="srccard tool"><b>{esc(call["name"])}</b><span>kitchen tool</span></div>'
                   for call in result["tool_calls"]]
@@ -208,16 +238,16 @@ def section(turn: dict, i: int, stream: bool = False) -> None:
 # ---------- Sidebar: settings and session telemetry ----------
 with st.sidebar:
     st.markdown("### Settings")
-    source = st.segmented_control("Data", ["Mock data", "Live agent"], default="Mock data", required=True)
-    st.caption("Mock data = example answers built from our recipes. "
-               "Live agent = app/agent/graph.py (still fake until round 1).")
+    source = st.segmented_control("Data", ["Live agent", "Recorded answers"], default="Live agent", required=True)
+    st.caption("Live agent = app/agent/graph.py on Groq; every answer is also saved. "
+               "Recorded answers = those saved real answers, replayed without Groq (for the demo).")
     st.markdown("### This session")
     session_box = st.container()  # filled at the end, after this run's answer is added
 
 # ---------- Masthead ----------
 with st.container(key="topbar"):
     left, right = st.columns([4, 1], vertical_alignment="bottom")
-    dot = "" if source == "Mock data" else "live"
+    dot = "live" if source == "Live agent" else ""
     left.markdown(f'<div class="mast"><b>Lord of the Wings</b><small>Taste of Home Abroad · Deep Fried Learning'
                   f'<i class="{dot}"></i>{esc(source)}</small></div>', unsafe_allow_html=True)
     if history:
@@ -248,10 +278,10 @@ if not history:
 for i, turn in enumerate(history):
     section(turn, i)
 
-# the follow-up box sits at the bottom as soon as there is (or is about to be) an answer
+# the next-question box sits at the bottom as soon as there is (or is about to be) an answer
 follow_q = None
 if history or hero_q or "pending" in st.session_state:
-    follow_q = st.chat_input("Ask a follow-up…", key="follow_q")
+    follow_q = st.chat_input("Ask another question…", key="follow_q")  # no chat memory: each question stands alone
 question = hero_q or follow_q or st.session_state.pop("pending", None)
 if question:
     cover.empty()
