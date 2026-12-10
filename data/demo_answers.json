@@ -1,0 +1,163 @@
+{
+ "How long does chapati dough rest before rolling?": {
+  "answer": "The chapati dough rests for **30 minutes** before you start rolling it.",
+  "route": "rag",
+  "chunks": [
+   {
+    "chunk_id": "83ed7cf2-6088-479c-b0f3-204e04ab6273",
+    "recipe_id": "rya-chapati",
+    "section": "all",
+    "title": "Chapati",
+    "text": "Chapati\nOrigin: Kenya. Category: side. Serves 4. Time: 80 min total (50 prep, 30 cooking). Vegetarian: yes. Vegan: no. Allergens: gluten, milk. Also called: chapati, chapo, layered flatbread.\nAbout\nSoft, layered flatbread, eaten with stews, beans, greens or a cup of tea. In many Kenyan homes it is the special-day bread, made for Sundays, Christmas and visitors. Makes 8 chapatis.\nIngredients\n- 3 cup | wheat flour | all-purpose flour\n- 1 tsp | salt\n- 1 tbsp | sugar\n- 1 cup | water | warm\n- 2 tbsp | vegetable oil | for the dough\n- 4 tbsp | ghee | for frying, or oil\nSteps\n1. Mix the flour, salt and sugar in a big bowl.\n2. Add the warm water bit by bit, then the 2 tbsp oil. Knead for 10 minutes until the dough is soft and doesn't stick.\n3. Cover the dough and let it rest for 30 minutes.\n4. Divide it into 8 balls. Roll each ball into a thin circle, brush it with a little ghee, roll it up into a rope and coil the rope into a snail. This gives the layers.\n5. Roll each snail out again into a circle of about 20 cm.\n6. Cook in a dry, hot pan for about 1 minute per side until brown spots appear. Brush with ghee, flip, and press down for 30 seconds on each side.\n7. Stack the cooked chapatis under a clean towel so they stay soft.\nNotes\n- The dough should be softer than pizza dough. Keep it covered so it doesn't dry out.\n- Vegan if you use oil instead of ghee.\n- In Belgium: ghee in a jar (for example Boni Bio at Colruyt), butter on a lower heat, or vegetable oil, which makes the chapati vegan. Everything else is in any supermarket. All-purpose flour = \"bloem\" / \"farine de blé\".\n- My note: TODO",
+    "score": 0.7777
+   }
+  ],
+  "tool_calls": [],
+  "telemetry": {
+   "prompt_tokens": 1457,
+   "completion_tokens": 139,
+   "latency_ms": 6445.75,
+   "ttft_ms": 6427.6,
+   "model": "openai/gpt-oss-20b"
+  }
+ },
+ "I can't find sukuma wiki in Belgium. What can I use instead?": {
+  "answer": "You can use **kale (boerenkool / chou frisé)** as a substitute for sukuma wiki.  \n- Fresh kale is available at supermarkets in autumn and winter; cut it at Albert Heijn.  \n- Cook it for 3‑5 minutes, similar to how you would cook sukuma.  \n\nSpinach is also an option, but it only needs 1‑2 minutes of cooking.",
+  "route": "tool",
+  "chunks": [],
+  "tool_calls": [
+   {
+    "name": "find_substitute",
+    "args": {
+     "ingredient": "sukuma wiki"
+    },
+    "result": [
+     {
+      "substitute": "kale (boerenkool / chou frisé); spinach out of season",
+      "store": "supermarket, fresh in autumn and winter; cut kale at Albert Heijn",
+      "note": "cook kale 3-5 min like sukuma; spinach only 1-2 min"
+     }
+    ],
+    "error": null
+   }
+  ],
+  "telemetry": {
+   "prompt_tokens": 2120,
+   "completion_tokens": 254,
+   "latency_ms": 1684.1,
+   "ttft_ms": 1586.35,
+   "model": "openai/gpt-oss-20b"
+  }
+ },
+ "The pilau is for 6 people. How much rice and beef do I need for 2?": {
+  "answer": "For 2 people you’ll need:\n\n- **1 cup basmati rice**  \n- **0.333 kg (≈ 333 g) stewing beef**",
+  "route": "rag",
+  "chunks": [
+   {
+    "chunk_id": "b5ebd544-9ae2-4931-8c29-69c5110f27d2",
+    "recipe_id": "rya-pilau",
+    "section": "all",
+    "title": "Spiced beef pilau",
+    "text": "Spiced beef pilau\nOrigin: Kenya. Category: main. Serves 6. Time: 90 min total (15 prep, 75 cooking). Vegetarian: no. Vegan: no. Allergens: none. Also called: pilau, pilao, spiced rice.\nAbout\nRice cooked with beef and pilau masala (cumin, cardamom, cloves, cinnamon and black pepper). It comes from the Swahili coast and is now made all over Kenya for weddings, Christmas and big family meals. Brown and fragrant, not hot.\nIngredients\n- 3 cup | basmati rice\n- 1 kg | beef | stewing beef, cubed\n- 2 piece | onion | sliced\n- 4 clove | garlic | crushed\n- 1 thumb | ginger | grated\n- 2 tbsp | pilau masala | spice mix\n- 3 tbsp | vegetable oil\n- 1.5 tsp | salt\n- 6 cup | water | for boiling the beef\nSteps\n1. Boil the beef in the 6 cups of water with ½ tsp salt and half the garlic and ginger for about 40 minutes, until tender. Keep the stock.\n2. Meanwhile, wash the rice until the water runs clear and soak it for 20 minutes.\n3. Fry the onions in the oil for about 10 minutes until deep golden brown. The colour of the pilau comes from this step.\n4. Add the rest of the garlic and ginger and the pilau masala. Fry for 1 minute.\n5. Add the beef and fry for 3 minutes.\n6. Drain the rice, add it, and stir for 2 minutes.\n7. Add 4½ cups of the beef stock (top it up with water if needed) and the rest of the salt.\n8. Bring to the boil, then cover and cook on the lowest heat for 20 minutes.\n9. Rest for 5 minutes, then fluff with a fork.\nNotes\n- Brown onions = brown pilau. Pale onions give pale pilau.\n- In Belgium: pilau masala is not found in Belgian supermarkets. Make your own: toast and grind 1 tbsp cumin seeds, 1 tsp black peppercorns, 6 cardamom pods, 6 cloves and 1 cinnamon stick. Or use garam masala (Delhaize sells it), which is close but not the same. Basmati rice is in any supermarket.\n- My note: TODO",
+    "score": 0.7833
+   }
+  ],
+  "tool_calls": [
+   {
+    "name": "scale_recipe",
+    "args": {
+     "from_servings": 6,
+     "ingredients": [
+      {
+       "amount": 3,
+       "name": "basmati rice",
+       "unit": "cup"
+      },
+      {
+       "amount": 1,
+       "name": "beef",
+       "unit": "kg"
+      }
+     ],
+     "to_servings": 2
+    },
+    "result": [
+     {
+      "amount": 1.0,
+      "unit": "cup",
+      "name": "basmati rice"
+     },
+     {
+      "amount": 0.333,
+      "unit": "kg",
+      "name": "beef"
+     }
+    ],
+    "error": null
+   }
+  ],
+  "telemetry": {
+   "prompt_tokens": 3153,
+   "completion_tokens": 446,
+   "latency_ms": 1902.2,
+   "ttft_ms": 1856.79,
+   "model": "openai/gpt-oss-20b"
+  }
+ },
+ "How many grams is 3 cups of flour?": {
+  "answer": "375 g",
+  "route": "tool",
+  "chunks": [],
+  "tool_calls": [
+   {
+    "name": "convert_units",
+    "args": {
+     "amount": 3,
+     "from_unit": "cup",
+     "ingredient": "flour",
+     "to_unit": "g"
+    },
+    "result": {
+     "amount": 375.0,
+     "unit": "g"
+    },
+    "error": null
+   }
+  ],
+  "telemetry": {
+   "prompt_tokens": 2052,
+   "completion_tokens": 196,
+   "latency_ms": 1133.36,
+   "ttft_ms": 1103.63,
+   "model": "openai/gpt-oss-20b"
+  }
+ },
+ "What can I use instead of sirene for banitsa?": {
+  "answer": "You can use **feta** as a substitute for sirene in banitsa. It’s available at Aldi, Lidl (Milbona), Delhaize and Albert Heijn (Dodoni).",
+  "route": "tool",
+  "chunks": [],
+  "tool_calls": [
+   {
+    "name": "find_substitute",
+    "args": {
+     "ingredient": "sirene"
+    },
+    "result": [
+     {
+      "substitute": "feta",
+      "store": "Aldi, Lidl (Milbona), Delhaize and Albert Heijn (Dodoni)",
+      "note": "drier and crumbles more; in banitsa add 2 tbsp extra yogurt"
+     }
+    ],
+    "error": null
+   }
+  ],
+  "telemetry": {
+   "prompt_tokens": 2099,
+   "completion_tokens": 159,
+   "latency_ms": 1092.66,
+   "ttft_ms": 1045.55,
+   "model": "openai/gpt-oss-20b"
+  }
+ }
+}
