@@ -5,20 +5,20 @@ Freeze **Wed 9 Dec evening** · report and slides Thu 10 · submit Fri 11 (aim n
 
 Read first: Ryan's handover [`handovers/eval-ui.md`](handovers/eval-ui.md), Danylo's review on PR #8, [`round2-watchlist.md`](round2-watchlist.md).
 
-## Where I am (8 Dec evening)
+## Where I am (10 Dec)
 
 | Step | Status |
 |---|---|
 | 0. Handover and setup | ✅ done |
 | 1. Make the scores right | ✅ done |
 | 2. First real run | ✅ done |
-| 3. Ragas | ✅ works · open: hand check of ~5 scores, second set-up |
-| 4. Failure log | ✅ done · open: rerun with the new list labels, pantry question |
-| 5. UI | ⏳ next: tasks 5.1–5.3 before the freeze |
+| 3. Ragas | ✅ works, rerun 10 Dec · hand check drafted (I still check it) · second set-up waits for #14 |
+| 4. Failure log | ✅ rerun 10 Dec on the round 2 agent; 2 agent bugs for Ryan |
+| 5. UI | ✅ 5.1–5.3 done (tested headless, not yet by hand in the VM) · 5.4/5.5 cut |
 | 6. Reranker before/after | ⏳ waits for Ivayla |
 | 7. Hand-in | ⏳ agent handover, report, slides |
 
-Steps 1–4 are in PR #11 (3 commits), waiting for Ivayla's review.
+Steps 1–5 are in PR #11. Main merged in on 10 Dec (#16, #17).
 
 ## What is expected
 
@@ -68,7 +68,7 @@ The numbers misses are rya-q4 and art-q5, which broke earlier. When the route an
 - [x] Judge answers cached in `results/ragas_cache` (a rerun of the same answers is free); 2 new tests, 65 pass
 - [x] First run: whole-recipe k=2, 8 Dec, `results/eval_20261208_154742.csv`
 - [ ] Second set-up (reranker or another chunking) when Ivayla has it
-- [ ] Label ~5 answers by hand and compare with the judge (judges favour long answers). Candidates below
+- [x] Hand check drafted for 7 answers of the 10 Dec run (`failure-log.md`): 15/18 agree, context precision is 0 on list questions with the right chunk at rank 1. I still check the hand scores
 
 **Ragas, whole-recipe k=2 (12 questions with chunks):** context precision **0.50** · context recall **0.69** · faithfulness **0.73**.
 Same run: routing 20/20, hit@2 8/10 (MRR 0.80), tools 6/7, numbers 3/4; rya-q4 crashed on a Groq `APIConnectionError` (transient; misrouted in the first run).
@@ -89,8 +89,8 @@ Hand-check: rya-q1 (all 1.0), rya-q2 and dan-q3 (precision 0 despite rank 1), iv
 ### 4. Failure log ✅ 8 Dec (rerun pending)
 - [x] [`failure-log.md`](failure-log.md): every miss of the 8 Dec runs with step, why, fix and owner. `python -m app.evaluation.failures [csv]` prints the full entries for any run (cause = first broken step, then Ragas recall < 1 → retrieval, faithfulness < 1 → generation)
 - [x] List questions: optional `recipe_ids`, all must be in the top k (D7, proposal). rya-q2, iva-q4, dan-q2, dan-q3 labelled; art-q4 got its section (one answer). New CSV columns `retrieved` and `missing`; 2 new tests, 67 pass
-- [ ] Rerun with the new labels (`run_eval --ragas`) and update `failure-log.md`: hit@k will drop, because k=2 can't hold 3–4 recipes. Needs Groq quota (see step 3)
-- [ ] A question that uses the pantry (with Ryan / Danylo once the agent reads `pantry://inventory`)
+- [x] Rerun 10 Dec, `results/eval_20261210_132531.csv`: routing 21/21 · hit@k 9/12 (MRR 0.82) · tools 8/8 · numbers 3/5 · P 0.61 · R 0.65 · F 0.83 · TTFT 1.5 s. `failure-log.md` updated
+- [x] Pantry question rya-q6 (Ryan): reads the pantry, but fails until the router uses `check_pantry` (#18)
 
 Found while reading the answers: art-q4 calls sukuma wiki Ukrainian and dan-q2 calls two sides "main dishes" (generation errors the automatic cause doesn't show), and dan-q4 is a Ragas artefact. Details in the failure log.
 
@@ -112,10 +112,10 @@ Grade: "Telemetry, local pipeline and UI" 10%. Brief MVP: a local UI with chat, 
 - With whole-recipe chunks every source card says "all" as the section.
 
 **Tasks, in order** (5.1–5.3 before the freeze; 5.5 is the first thing to cut):
-- [ ] **5.1 Live by default, tested.** Default to Live; ask the example questions and some test questions in the VM; check real chunks, real tool result shapes (`ScaledIngredient` has a `note` the card ignores), and errors (no key, Groq down). Small
-- [ ] **5.2 Honest labels.** Fix the sidebar text, rename "Ask a follow-up…" (decision B), hide the section when it is "all". Small
-- [ ] **5.3 Remove the mock.** Move the 6 example questions into `app.py`; drop `run_eval --mock` or point it at the fallback (decision A); delete `app/ui/mock_agent.py`. Small, mostly deletion
-- [ ] **5.4 Real TTFT** once Ryan's answer step streams. Agree with him today how the agent hands over the stream (e.g. a function that yields the answer text), then feed it to `st.write_stream` and drop the typing effect. Medium, depends on Ryan
+- [x] **5.1 Live by default, tested** (10 Dec, AppTest: 5/6 examples live, the 6th hits the router bug; wrong key → error; still to click through in the VM). Default to Live; ask the example questions and some test questions in the VM; check real chunks, real tool result shapes (`ScaledIngredient` has a `note` the card ignores), and errors (no key, Groq down). Small
+- [x] **5.2 Honest labels.** Fix the sidebar text, rename "Ask a follow-up…" (decision B), hide the section when it is "all". Small
+- [x] **5.3 Remove the mock** (decision A: Live mode saves answers to `data/demo_answers.json`, "Recorded answers" replays them). Move the 6 example questions into `app.py`; drop `run_eval --mock` or point it at the fallback (decision A); delete `app/ui/mock_agent.py`. Small, mostly deletion
+- [ ] **5.4 (cut)** The TTFT number is real since #17; the word-by-word typing effect stays, don't call it streaming. Was: **Real TTFT** once Ryan's answer step streams. Agree with him today how the agent hands over the stream (e.g. a function that yields the answer text), then feed it to `st.write_stream` and drop the typing effect. Medium, depends on Ryan
 - [ ] **5.5 Chunking / reranker switch** for the demo, if there is time. Needs `retrieve()` to take a setting. Medium, depends on Ivayla
 
 **Decisions (mine to take):**
