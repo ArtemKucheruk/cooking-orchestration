@@ -28,8 +28,8 @@ Missed: 9 of 22.
 
 | Question | Step | What went wrong | Fix · owner |
 |---|---|---|---|
-| rya-q2 · Kenyan, vegan, < 30 min | crash (router) | Groq rejects the router's JSON: `exclude_allergens: null`, the schema wants an array. Reproducible: the UI example "Which of our dishes are vegan and ready in under 30 minutes?" crashes the same way. | Make `exclude_allergens` nullable or default `[]` in the router schema · Ryan |
-| q-example-2 · 2 Kenyan glasses of milk | generation | `convert_units` returns 500 ml, but the answer says "our tools do not cover" it. Reproducible. The answer step sees `[Tool convert_units] {"amount": 500.0, "unit": "ml"}` without the input, so it can't tell 500 ml is the answer. | Put `c['args']` in the tool line of `context_message` · Ryan |
+| rya-q2 · Kenyan, vegan, < 30 min | crash (router) | Groq rejects the router's JSON: `exclude_allergens: null`, the schema wants an array. Reproducible: the UI example "Which of our dishes are vegan and ready in under 30 minutes?" crashes the same way. | Make `exclude_allergens` nullable or default `[]` in the router schema · Ryan · fix in PR #19 |
+| q-example-2 · 2 Kenyan glasses of milk | generation | `convert_units` returns 500 ml, but the answer says "our tools do not cover" it. Reproducible. The answer step sees `[Tool convert_units] {"amount": 500.0, "unit": "ml"}` without the input, so it can't tell 500 ml is the answer. | Put `c['args']` in the tool line of `context_message` · Ryan · fix in PR #19 |
 | rya-q4 · pilau for 2 | generation / tool args (flaky) | In the run: "½ cup rice, 170 g beef" (scaled to 1, not 2). Asked again: 1 cup, 333 g, right. The CSV doesn't keep tool arguments, so the run's call can't be checked. | Run twice; keep tool args in the CSV · me |
 | dan-q2 · vegan main dishes | retrieval | k=3 now, still 3 of 4 missing (no category filter, sides come back). | Category filter: known limitation (Ivayla, PR #11 review) |
 | dan-q3 · tree nuts | retrieval | Only snezhanka of 3. An allergen is a fact search can't rank; `check_allergens` (#16) answers it exactly once the router uses it (#18). | #18 · Danylo |
