@@ -12,4 +12,4 @@ def pytest_configure(config):
 def demo_pantry_and_kitchen(request, monkeypatch):
     """Tests run on the demo pantry and kitchen in git, never on a user's own edits (data/*.local.csv)."""
     if request.node.get_closest_marker("user_files") is None:
-        monkeypatch.setattr(tools, "_user_file", lambda name: f"{name}.csv")
+        monkeypatch.setattr(tools, "_user_file", lambda name, folder=None: f"{name}.csv")

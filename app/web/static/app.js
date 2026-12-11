@@ -174,7 +174,10 @@ function colourSources(el, result) {
 // ---------- the chat ----------
 function stepLine(turn) {
   if (turn.parts || turn.error) return '';
-  const done = turn.steps.map(s => {
+  const waits = { queue: 'waiting for the question before yours', budget: "waiting for the model's minute budget to refill" };
+  const last = turn.steps[turn.steps.length - 1];
+  if (last && waits[last.node]) return `<div class="steps"><span class="now">${waits[last.node]}…</span></div>`;
+  const done = turn.steps.filter(s => !waits[s.node]).map(s => {
     let t = STEP_NAMES[s.node] || s.node;
     if (s.node === 'rewrite') return '';
     if (s.node === 'router' && s.route) t += `: ${s.route}`;

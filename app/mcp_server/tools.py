@@ -192,19 +192,30 @@ def find_substitute(ingredient: str) -> list[Substitute]:
     raise ValueError(f"No substitute for '{ingredient}' in our table. We only have: {known}.")
 
 
-def _user_file(name: str) -> str:
+# Where the user's own pantry and kitchen live. None = data/ (one user, run locally). The hosted web chat
+# gives every visitor a folder and sets this while that visitor's question runs (one question at a time).
+USER_DIR: Path | None = None
+
+
+def _folder(folder: Path | None) -> Path:
+    return folder or USER_DIR or DATA_DIR
+
+
+def _user_file(name: str, folder: Path | None = None) -> str:
     """The user's own copy ("pantry.local.csv") once they edited it, else the demo data in git ("pantry.csv")."""
-    return f"{name}.local.csv" if (DATA_DIR / f"{name}.local.csv").exists() else f"{name}.csv"
+    own = _folder(folder) / f"{name}.local.csv"
+    return str(own) if own.exists() else f"{name}.csv"
 
 
-def get_pantry() -> list[Ingredient]:
+def get_pantry(folder: Path | None = None) -> list[Ingredient]:
     """Reads the file on every call, so a change in the pantry shows without a restart."""
-    return [{"amount": float(row["amount"]), "unit": row["unit"], "name": row["name"]} for row in _read(_user_file("pantry"))]
+    return [{"amount": float(row["amount"]), "unit": row["unit"], "name": row["name"]}
+            for row in _read(_user_file("pantry", folder))]
 
 
-def get_kitchen() -> list[str]:
+def get_kitchen(folder: Path | None = None) -> list[str]:
     """The equipment the user has. Reads the file on every call, like the pantry."""
-    return [row["name"] for row in _read(_user_file("kitchen"))]
+    return [row["name"] for row in _read(_user_file("kitchen", folder))]
 
 
 # --- editing the pantry and the kitchen (the web chat's pantry panel) ---
@@ -219,17 +230,19 @@ def equipment_names() -> list[str]:
     return list(dict.fromkeys(_EQUIPMENT.values()))
 
 
-def _write(filename: str, header: list[str], rows: list[list]) -> None:
+def _write(filename: str, header: list[str], rows: list[list], folder: Path | None = None) -> None:
     """Write a whole CSV at once (temp file, then rename), so a reader never sees half a file."""
-    fd, tmp = tempfile.mkstemp(dir=DATA_DIR, suffix=".tmp")
+    folder = _folder(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(header)
         writer.writerows(rows)
-    os.replace(tmp, DATA_DIR / filename)
+    os.replace(tmp, folder / filename)
 
 
-def save_pantry(items: list[dict]) -> list[Ingredient]:
+def save_pantry(items: list[dict], folder: Path | None = None) -> list[Ingredient]:
     """Replace the user's pantry. Checks every row; the same name and unit twice are added up."""
     units, rows = pantry_units(), {}
     for item in items:
@@ -247,11 +260,11 @@ def save_pantry(items: list[dict]) -> list[Ingredient]:
         rows[(name, unit)] = _round(rows.get((name, unit), 0) + amount)
     if len(rows) > 200:
         raise ValueError("A pantry can hold at most 200 items.")
-    _write("pantry.local.csv", ["amount", "unit", "name"], [[f"{a:g}", u, n] for (n, u), a in rows.items()])
-    return get_pantry()
+    _write("pantry.local.csv", ["amount", "unit", "name"], [[f"{a:g}", u, n] for (n, u), a in rows.items()], folder)
+    return get_pantry(folder)
 
 
-def save_kitchen(names: list[str]) -> list[str]:
+def save_kitchen(names: list[str], folder: Path | None = None) -> list[str]:
     """Replace the user's kitchen with these pieces of equipment (main names from our table only)."""
     known = equipment_names()
     have = []
@@ -261,14 +274,14 @@ def save_kitchen(names: list[str]) -> list[str]:
             raise ValueError(f"'{name}' is not in our equipment table. We know: {', '.join(known)}.")
         if main not in have:
             have.append(main)
-    _write("kitchen.local.csv", ["name"], [[n] for n in have])
-    return get_kitchen()
+    _write("kitchen.local.csv", ["name"], [[n] for n in have], folder)
+    return get_kitchen(folder)
 
 
-def reset_user_data() -> None:
+def reset_user_data(folder: Path | None = None) -> None:
     """Back to the demo pantry and kitchen in git."""
     for name in ("pantry", "kitchen"):
-        (DATA_DIR / f"{name}.local.csv").unlink(missing_ok=True)
+        (_folder(folder) / f"{name}.local.csv").unlink(missing_ok=True)
 
 
 def _equipment_name(name: str) -> str | None:

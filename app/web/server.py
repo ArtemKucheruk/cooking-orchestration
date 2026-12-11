@@ -2,6 +2,10 @@
 
 Run:  python -m app.web.server      then open http://localhost:8502  (WEB_PORT changes the port)
 
+Hosted (nlp.danylopatiuk.com, see Dockerfile): PUBLIC=1 gives every visitor their own pantry (a cookie names
+their folder under USER_DATA), questions wait in line for the one Groq key, and DAILY_TOKENS stops the page
+before the free tier's day runs out. DECK_DIR serves the presentation at / and moves the chat to /chat.
+
 The page streams each answer: the agent's steps as they finish (router, pantry, recipe search, tool, answer),
 then the answer text token by token, then the totals. It uses the same compiled LangGraph graph as agent()
 in app/agent/graph.py, so the answers are the ones the eval scores; the Streamlit page (app/ui) still works.
@@ -10,6 +14,7 @@ in app/agent/graph.py, so the answers are the ones the eval scores; the Streamli
 import json
 import os
 import re
+import secrets
 import threading
 import time
 from collections import deque
@@ -29,6 +34,13 @@ STATIC = Path(__file__).parent / "static"
 MINUTE = 60.0
 _spent: deque[tuple[float, int]] = deque()  # (time, tokens) of every answer, to show the 8K/minute budget
 _one_at_a_time = threading.Lock()           # one question at a time: the free tier has 8K tokens a minute
+PUBLIC = os.getenv("PUBLIC") == "1"
+USER_DATA = Path(os.getenv("USER_DATA", str(tools.DATA_DIR / "users")))
+DECK_DIR = os.getenv("DECK_DIR")
+DAILY_TOKENS = int(os.getenv("DAILY_TOKENS", "0"))  # 0 = no daily cap
+ROOM = 4000            # tokens a question needs free in the minute window before it starts (most use 1.5-3.6K)
+QUEUE_WAIT = 150       # seconds a question waits in line before it gives up
+_day: dict = {"date": "", "tokens": 0}
 
 # Example questions on the start screen, each with the path it should take (rag / tool / chat).
 EXAMPLES = [
@@ -105,54 +117,84 @@ def step_summary(node: str, update: dict) -> dict:
     return out
 
 
-def run_question(question: str, history: list | None = None):
-    """Stream one question through the agent graph as server-sent events."""
-    with _one_at_a_time:
-        start = time.perf_counter()
-        asked, earlier, usage = question, history_text(history), []
-        try:
-            if earlier:
-                question, used = rewrite(asked, earlier)
-                usage.append(used)
-                yield sse("step", {"node": "rewrite", "question": question})
-        except Exception as e:
-            yield sse("error", f"{type(e).__name__}: {e}")
+def day_used() -> int:
+    today = time.strftime("%Y-%m-%d")
+    if _day["date"] != today:
+        _day.update(date=today, tokens=0)
+    return _day["tokens"]
+
+
+def run_question(question: str, history: list | None = None, folder: Path | None = None):
+    """Stream one question through the agent graph as server-sent events. Waits its turn: one question at a
+    time, and only when the last minute left room for it (the free tier allows 8K tokens a minute)."""
+    if DAILY_TOKENS and day_used() >= DAILY_TOKENS:
+        yield sse("error", "The demo used today's free model budget. Try again tomorrow.")
+        return
+    waited = time.time()
+    while not _one_at_a_time.acquire(timeout=2):
+        if time.time() - waited > QUEUE_WAIT:
+            yield sse("error", "Too many questions at once. Try again in a minute.")
             return
-        state: dict = {"question": question, "start": start, "usage": list(usage)}
-        try:
-            for mode, payload in graph.graph.stream(state, stream_mode=["updates", "messages"]):
-                if mode == "messages":
-                    msg, meta = payload
-                    if meta.get("langgraph_node") == "answer" and getattr(msg, "content", ""):
-                        yield sse("token", msg.content)
-                    continue
-                for node, update in payload.items():
-                    update = update or {}
-                    for key, value in update.items():  # the same merge LangGraph does (lists with operator.add)
-                        state[key] = state.get(key, []) + value if key in ("tool_calls", "usage") else value
-                    yield sse("step", step_summary(node, update))
-        except Exception as e:  # the page shows what went wrong instead of hanging
-            yield sse("error", f"{type(e).__name__}: {e}")
-            return
-        result = {
-            "question": question, "asked": asked,
-            "answer": state.get("answer", ""),
-            "route": state.get("route"),
-            "chunks": state.get("chunks", []),
-            "tool_calls": state.get("tool_calls", []),
-            "telemetry": {
-                "prompt_tokens": sum(u.get("input_tokens", 0) for u in state.get("usage", [])),
-                "completion_tokens": sum(u.get("output_tokens", 0) for u in state.get("usage", [])),
-                "latency_ms": round((time.perf_counter() - start) * 1000, 2),
-                "ttft_ms": state.get("ttft_ms"),
-                "model": graph.MODEL,
-            },
-        }
-        tel = result["telemetry"]
-        _spent.append((time.time(), tel["prompt_tokens"] + tel["completion_tokens"]))
-        rw = {"prompt": REWRITE_PROMPT, "history": earlier, "question": asked} if earlier else None
-        yield sse("done", {**result, "parts": context.split(result, question, rw),
-                           "peek": context.peek(result, question, rw), "minute_used": minute_used()})
+        yield sse("step", {"node": "queue"})
+    try:
+        while minute_used() > context.CAP - ROOM and time.time() - waited < QUEUE_WAIT:
+            yield sse("step", {"node": "budget", "minute_used": minute_used()})
+            time.sleep(2)
+        tools.USER_DIR = folder
+        yield from _run(question, history)
+    finally:
+        tools.USER_DIR = None
+        _one_at_a_time.release()
+
+
+def _run(question: str, history: list | None):
+    start = time.perf_counter()
+    asked, earlier, usage = question, history_text(history), []
+    try:
+        if earlier:
+            question, used = rewrite(asked, earlier)
+            usage.append(used)
+            yield sse("step", {"node": "rewrite", "question": question})
+    except Exception as e:
+        yield sse("error", f"{type(e).__name__}: {e}")
+        return
+    state: dict = {"question": question, "start": start, "usage": list(usage)}
+    try:
+        for mode, payload in graph.graph.stream(state, stream_mode=["updates", "messages"]):
+            if mode == "messages":
+                msg, meta = payload
+                if meta.get("langgraph_node") == "answer" and getattr(msg, "content", ""):
+                    yield sse("token", msg.content)
+                continue
+            for node, update in payload.items():
+                update = update or {}
+                for key, value in update.items():  # the same merge LangGraph does (lists with operator.add)
+                    state[key] = state.get(key, []) + value if key in ("tool_calls", "usage") else value
+                yield sse("step", step_summary(node, update))
+    except Exception as e:  # the page shows what went wrong instead of hanging
+        yield sse("error", f"{type(e).__name__}: {e}")
+        return
+    result = {
+        "question": question, "asked": asked,
+        "answer": state.get("answer", ""),
+        "route": state.get("route"),
+        "chunks": state.get("chunks", []),
+        "tool_calls": state.get("tool_calls", []),
+        "telemetry": {
+            "prompt_tokens": sum(u.get("input_tokens", 0) for u in state.get("usage", [])),
+            "completion_tokens": sum(u.get("output_tokens", 0) for u in state.get("usage", [])),
+            "latency_ms": round((time.perf_counter() - start) * 1000, 2),
+            "ttft_ms": state.get("ttft_ms"),
+            "model": graph.MODEL,
+        },
+    }
+    tel = result["telemetry"]
+    _spent.append((time.time(), tel["prompt_tokens"] + tel["completion_tokens"]))
+    day_used()
+    _day["tokens"] += tel["prompt_tokens"] + tel["completion_tokens"]
+    rw = {"prompt": REWRITE_PROMPT, "history": earlier, "question": asked} if earlier else None
+    yield sse("done", {**result, "parts": context.split(result, question, rw),
+                       "peek": context.peek(result, question, rw), "minute_used": minute_used()})
 
 
 async def ask(request: Request):
@@ -161,8 +203,28 @@ async def ask(request: Request):
     if not question:
         return JSONResponse({"error": "empty question"}, status_code=400)
     history = body.get("history") if isinstance(body.get("history"), list) else []
-    return StreamingResponse(run_question(question, history), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    folder, new = visitor(request)
+    return with_cookie(StreamingResponse(run_question(question, history, folder), media_type="text/event-stream",
+                                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}), new)
+
+
+# --- visitors (PUBLIC=1): a random id in a cookie names the folder that holds their own pantry and kitchen
+
+def visitor(request: Request) -> tuple[Path | None, str | None]:
+    """(their folder, a new id to set as cookie or None). Run locally (not PUBLIC) everyone shares data/."""
+    if not PUBLIC:
+        return None, None
+    vid = request.cookies.get("vid", "")
+    new = None
+    if not re.fullmatch(r"[0-9a-f]{32}", vid):
+        vid = new = secrets.token_hex(16)
+    return USER_DATA / vid, new
+
+
+def with_cookie(response, new: str | None):
+    if new:
+        response.set_cookie("vid", new, max_age=60 * 60 * 24 * 30, httponly=True, samesite="lax", secure=True)
+    return response
 
 
 def pantry_items() -> list[dict]:
@@ -177,7 +239,7 @@ async def info(request: Request):
         "model": graph.MODEL, "cap": context.CAP, "minute_used": minute_used(),
         "examples": [{"q": q, "path": p} for q, p in EXAMPLES], "example_jar": EXAMPLE_JAR,
         "parts": [{"key": k, "color": c, "label": l} for k, c, l in context.PARTS],
-        "pantry": pantry_items(),
+        "pantry": pantry_items(), "day_used": day_used(), "day_cap": DAILY_TOKENS,
     })
 
 
@@ -199,47 +261,55 @@ def recipe_ingredients() -> list[str]:
     return sorted(used, key=lambda n: (-used[n], n))
 
 
-def pantry_state() -> dict:
+def pantry_state(folder: Path | None = None) -> dict:
+    own = folder or tools.DATA_DIR
     return {
-        "items": tools.get_pantry(), "units": tools.pantry_units(), "is_demo": not (tools.DATA_DIR / "pantry.local.csv").exists()
-        and not (tools.DATA_DIR / "kitchen.local.csv").exists(),
-        "kitchen": tools.get_kitchen(), "equipment": tools.equipment_names(), "suggestions": recipe_ingredients(),
+        "items": tools.get_pantry(folder), "units": tools.pantry_units(),
+        "is_demo": not (own / "pantry.local.csv").exists() and not (own / "kitchen.local.csv").exists(),
+        "kitchen": tools.get_kitchen(folder), "equipment": tools.equipment_names(), "suggestions": recipe_ingredients(),
     }
 
 
 async def pantry_get(request: Request):
-    return JSONResponse(pantry_state())
+    folder, new = visitor(request)
+    return with_cookie(JSONResponse(pantry_state(folder)), new)
 
 
 async def pantry_put(request: Request):
+    folder, new = visitor(request)
     body = await request.json()
     try:
         if "items" in body:
-            tools.save_pantry(body["items"] if isinstance(body["items"], list) else [])
+            tools.save_pantry(body["items"] if isinstance(body["items"], list) else [], folder)
         if "kitchen" in body:
-            tools.save_kitchen(body["kitchen"] if isinstance(body["kitchen"], list) else [])
+            tools.save_kitchen(body["kitchen"] if isinstance(body["kitchen"], list) else [], folder)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    return JSONResponse(pantry_state())
+    return with_cookie(JSONResponse(pantry_state(folder)), new)
 
 
 async def pantry_reset(request: Request):
-    tools.reset_user_data()
-    return JSONResponse(pantry_state())
+    folder, new = visitor(request)
+    tools.reset_user_data(folder)
+    return with_cookie(JSONResponse(pantry_state(folder)), new)
 
 
 async def index(request: Request):
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
+
+deck = [Route("/chat", index), Mount("/", StaticFiles(directory=DECK_DIR, html=True), name="deck")] \
+    if DECK_DIR and Path(DECK_DIR).is_dir() else [Route("/", index)]
 
 app = Starlette(routes=[
-    Route("/", index),
+    *deck[:-1],
     Route("/api/info", info),
     Route("/api/ask", ask, methods=["POST"]),
     Route("/api/pantry", pantry_get),
     Route("/api/pantry", pantry_put, methods=["PUT"]),
     Route("/api/pantry/reset", pantry_reset, methods=["POST"]),
     Mount("/static", StaticFiles(directory=STATIC), name="static"),
+    deck[-1],
 ])
 
 
@@ -248,4 +318,5 @@ if __name__ == "__main__":
 
     port = int(os.getenv("WEB_PORT", "8502"))
     print(f"Web chat on http://localhost:{port}")
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(app, host=os.getenv("WEB_HOST", "127.0.0.1"), port=port, log_level="warning",
+                proxy_headers=True, forwarded_allow_ips="*")

@@ -190,3 +190,27 @@ def test_history_text_keeps_the_last_three_turns_and_cuts_long_answers():
     turns = [{"q": f"q{i}", "a": "x" * 1000} for i in range(5)]
     text = server.history_text(turns)
     assert "q1" not in text and text.startswith("User: q2") and text.count("x") == 3 * server.HISTORY_ANSWER
+
+
+# --- hosted (PUBLIC=1): every visitor has their own pantry ---
+
+@pytest.mark.user_files
+def test_each_visitor_gets_their_own_pantry(data_dir, monkeypatch):
+    from app.mcp_server import tools
+    monkeypatch.setattr(server, "PUBLIC", True)
+    monkeypatch.setattr(server, "USER_DATA", data_dir / "users")
+    a, b = (TestClient(server.app, base_url="https://testserver") for _ in range(2))  # the cookie is https-only
+    demo = a.get("/api/pantry").json()["items"]
+    a.put("/api/pantry", json={"items": [{"name": "saffron", "amount": 1, "unit": "g"}]})
+    assert [i["name"] for i in a.get("/api/pantry").json()["items"]] == ["saffron"]
+    assert b.get("/api/pantry").json()["items"] == demo                     # b still sees the demo pantry
+    assert not (data_dir / "pantry.local.csv").exists()                     # nobody wrote the shared file
+    vid = a.cookies.get("vid")
+    assert tools.get_pantry(data_dir / "users" / vid)[0]["name"] == "saffron"
+
+
+def test_daily_cap_stops_questions(client, monkeypatch):
+    monkeypatch.setattr(server, "DAILY_TOKENS", 1000)
+    monkeypatch.setattr(server, "_day", {"date": server.time.strftime("%Y-%m-%d"), "tokens": 1000})
+    evs = events(client.post("/api/ask", json={"question": "Pilau?"}).text)
+    assert evs == [("error", "The demo used today's free model budget. Try again tomorrow.")]
