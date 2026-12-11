@@ -277,3 +277,89 @@ def test_chat_skips_retrieval_and_tools(fake):
 def test_recipe_text_goes_in_as_delimited_data():
     message = g.context_message({"question": "How long?", "chunks": [PILAU], "tool_calls": []})
     assert message.startswith("<context>") and "</context>\n\nQuestion: How long?" in message
+
+
+# --- the checks from the MCP server: check_allergens (in code), check_pantry and check_equipment (the tool step) ---
+
+def test_named_dish_and_an_allergy_is_checked_by_check_allergens_in_code(fake):
+    install, calls = fake
+    llm = install(dish_names=["banitsa"], allergens=["eggs"])
+    result = g.agent("I'm allergic to eggs. Can I eat banitsa?")
+    [check] = result["tool_calls"]
+    assert check["name"] == "check_allergens" and check["error"] is None
+    assert check["args"] == {"recipes": ["banitsa"], "allergens": ["eggs"], "diet": None}
+    assert check["result"]["results"][0]["contains"] == ["eggs"]            # from the real recipe file
+    assert calls[0][1] in (None, {})                                         # and still no filters on the search (#17)
+    assert "tool" not in llm.seen                                            # no second LLM call to pick the tool
+    assert '"contains": ["eggs"]' in llm.seen["answer"][1].content           # the answer step sees the result
+    assert result["route"] == "rag"                                          # the eval's route stays rag
+
+
+def test_named_dishes_and_a_diet_are_checked_for_each_dish(fake):
+    install, _ = fake
+    install(dish_names=["yahnia", "Chirpan-style meatballs"], vegan=True)
+    [check] = g.agent("I'm vegan. Can I eat yahnia or the Chirpan-style meatballs?")["tool_calls"]
+    assert check["args"]["diet"] == "vegan"
+    yahnia, meatballs = check["result"]["results"]
+    assert yahnia["diet_ok"] is True and meatballs["diet_ok"] is False
+
+
+def test_no_allergen_check_when_the_user_asks_us_to_find_dishes(fake):
+    install, _ = fake
+    llm = install(allergens=["eggs"], vegan=True)                          # a find question: no dish names
+    assert g.agent("Which dishes are vegan and have no eggs?")["tool_calls"] == []
+    assert "tool" not in llm.seen
+
+
+def test_no_allergen_check_when_the_user_names_a_dish_but_no_allergy_or_diet(fake):
+    install, _ = fake
+    install(dish_names=["banitsa"])
+    assert g.agent("How long does banitsa bake?")["tool_calls"] == []
+
+
+def test_an_unknown_dish_is_an_entry_in_the_result_not_a_crash(fake):
+    install, _ = fake
+    llm = install(dish_names=["sushi"], allergens=["fish"])
+    [check] = g.agent("I'm allergic to fish. Can I eat sushi?")["tool_calls"]
+    assert check["error"] is None and "No recipe called 'sushi'" in check["result"]["results"][0]["error"]
+    assert "No recipe called 'sushi'" in llm.seen["answer"][1].content
+
+
+def test_an_unreachable_server_is_an_error_for_the_allergen_check_too(fake, monkeypatch):
+    install, _ = fake
+    install(dish_names=["banitsa"], allergens=["eggs"])
+    monkeypatch.setenv("MCP_URL", "http://localhost:1/mcp")
+    [check] = g.agent("I'm allergic to eggs. Can I eat banitsa?")["tool_calls"]
+    assert check["result"] is None and "can't be reached" in check["error"]
+
+
+def test_the_allergen_check_and_the_tool_step_can_both_run(fake):
+    install, _ = fake
+    llm = install(dish_names=["pilau"], allergens=["milk"], needs_tool=True,
+                  tool_calls=[("scale_recipe", {"ingredients": [{"amount": 3, "unit": "cup", "name": "basmati rice"}],
+                                                "from_servings": 6, "to_servings": 2})])
+    names = [c["name"] for c in g.agent("I can't have milk. How much rice for 2 in the pilau?")["tool_calls"]]
+    assert names == ["check_allergens", "scale_recipe"]                      # in this order
+    assert "tool" in llm.seen
+
+
+def test_check_pantry_and_check_equipment_run_in_the_tool_step_with_the_recipe_text(fake):
+    install, _ = fake
+    llm = install(needs_tool=True, tool_calls=[
+        ("check_pantry", {"ingredients": [{"amount": 3, "unit": "cup", "name": "basmati rice"}]}),
+        ("check_equipment", {"equipment": ["saucepan", "oven"]})])
+    result = g.agent("Do I have enough for the pilau, and the right pots?")
+    pantry, equipment = result["tool_calls"]
+    assert pantry["name"] == "check_pantry" and pantry["result"]["items"][0]["status"] == "missing"   # no rice in the demo pantry
+    assert equipment["result"]["missing"] == ["oven"]                                              # the demo kitchen has no oven
+    assert "Spiced beef pilau" in llm.seen["tool"][0].content                                     # the tool step got the recipe
+
+
+def test_the_router_prompt_names_the_new_checks():
+    prompt = " ".join(g.ROUTER_PROMPT.split())          # the prompt wraps lines
+    for word in ("check the pantry", "equipment", "allergens", "do I have enough"):
+        assert word in prompt
+
+
+def test_the_answer_prompt_never_turns_unknown_into_a_yes():
+    assert "unknown" in g.ANSWER_PROMPT and "never turn it into a yes" in g.ANSWER_PROMPT
