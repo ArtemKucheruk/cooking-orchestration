@@ -317,6 +317,9 @@ if __name__ == "__main__":
     import uvicorn
 
     port = int(os.getenv("WEB_PORT", "8502"))
+    if PUBLIC:  # load the embedding model, the index and the reranker now, not during the first visitor's question
+        from app.retrieval.retriever import retrieve
+        threading.Thread(target=retrieve, args=("warm up",), daemon=True).start()
     print(f"Web chat on http://localhost:{port}")
     uvicorn.run(app, host=os.getenv("WEB_HOST", "127.0.0.1"), port=port, log_level="warning",
                 proxy_headers=True, forwarded_allow_ips="*")
