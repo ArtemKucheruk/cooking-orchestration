@@ -24,6 +24,7 @@ python -m app.evaluation.run_eval    # score the agent; --label "C3 sections", -
 python -m app.retrieval.build_index
 python -m app.mcp_server.server   # MCP server on :8000/mcp
 streamlit run app/ui/app.py
+python -m app.web.server          # web chat on http://localhost:8502 (WEB_PORT to change)
 python -m pytest tests
 ```
 Everything returns **fake data** for now. Each part swaps its fake for the real thing and keeps the shapes in `app/contracts.py`.
@@ -35,6 +36,7 @@ Everything returns **fake data** for now. Each part swaps its fake for the real 
 - `app/agent/` → LangGraph router and nodes, `agent()`.
 - `app/evaluation/` → test questions, routing/retrieval checks, Ragas.
 - `app/ui/` → Streamlit page.
+- `app/web/` → web chat (Starlette + one HTML page): streams the agent's steps and answer, a jar shows what filled the context per answer.
 - `data/recipes/` → one `<id>.md` per recipe, see `_template.md`.
 - `data/eval/questions.jsonl` → test questions, labelled by recipe id + section.
 - `docs/handovers/` → one note per part after round 1.
