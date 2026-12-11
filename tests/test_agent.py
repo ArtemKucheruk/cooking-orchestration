@@ -312,6 +312,14 @@ def test_named_dishes_and_a_diet_are_checked_for_each_dish(fake):
     assert yahnia["diet_ok"] is True and meatballs["diet_ok"] is False
 
 
+def test_a_diet_with_a_null_allergen_list_is_still_checked(fake):
+    # found live 11 Dec: "What allergens are in banitsa?" -> vegetarian/vegan set, exclude_allergens null -> crash
+    install, _ = fake
+    install(dish_names=["banitsa"], vegan=True, allergens=None)
+    [check] = g.agent("I'm vegan. Can I eat banitsa?")["tool_calls"]
+    assert check["args"]["allergens"] == [] and check["args"]["diet"] == "vegan" and check["error"] is None
+
+
 def test_no_allergen_check_when_the_user_asks_us_to_find_dishes(fake):
     install, _ = fake
     llm = install(allergens=["eggs"], vegan=True)                          # a find question: no dish names

@@ -241,7 +241,7 @@ def router(state: State) -> State:
     # router's own fields, in code. No second LLM call, and the model can't skip it (the filters are dropped
     # for named dishes, filters_from).
     if r.route == "rag" and r.dish_names and (r.exclude_allergens or r.vegan or r.vegetarian):
-        out_state["allergen_check"] = {"recipes": r.dish_names, "allergens": list(dict.fromkeys(r.exclude_allergens)),
+        out_state["allergen_check"] = {"recipes": r.dish_names, "allergens": list(dict.fromkeys(r.exclude_allergens or [])),
                                        "diet": "vegan" if r.vegan else "vegetarian" if r.vegetarian else None}
     return out_state
 
