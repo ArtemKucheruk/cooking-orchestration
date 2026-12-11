@@ -65,7 +65,7 @@ def telemetry(result: dict) -> dict | None:
 
 def tool_line(call: dict) -> str:
     out = f"error: {call['error']}" if call["error"] else json.dumps(call["result"], ensure_ascii=False)
-    return f"[Tool {call['name']}] {out}"
+    return f"[Tool {call['name']}({json.dumps(call.get('args') or {}, ensure_ascii=False)})] {out}"  # as graph.context_message
 
 
 def pantry_line(call: dict) -> str:

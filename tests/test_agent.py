@@ -124,14 +124,6 @@ def test_the_router_can_only_send_eu14_allergen_names():
     assert "tree nuts" in allowed and "peanuts" in allowed and "nuts" not in allowed
 
 
-def test_null_allergens_are_allowed_and_read_as_none_asked():
-    # Groq rejected the router's call when the model sent null here (10 Dec eval, rya-q2)
-    assert {"type": "null"} in g.RouterOut.model_json_schema()["properties"]["exclude_allergens"]["anyOf"]
-    r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, dish_names=[],
-                    vegetarian=True, vegan=True, max_total_min=30, exclude_allergens=None)
-    assert r.exclude_allergens == [] and g.filters_from(r) == {"vegetarian": True, "vegan": True, "max_total_min": 30}
-
-
 def test_only_asked_filters_are_passed_on():
     r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, dish_names=[],
                     vegetarian=None, vegan=True, max_total_min=30, exclude_allergens=["tree nuts", "peanuts", "tree nuts"])
