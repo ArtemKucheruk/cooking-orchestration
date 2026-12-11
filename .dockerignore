@@ -1,0 +1,12 @@
+.venv
+.git
+.claude
+.env
+chroma_db
+storage
+results
+data/*.local.csv
+data/users
+**/__pycache__
+mockups
+deck

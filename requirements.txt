@@ -5,6 +5,8 @@ mcp<2                     # langchain-mcp-adapters 0.3.2 fails to import with mc
 python-dotenv
 pytest
 pyyaml                    # the UI reads the recipe files
+starlette                 # web chat (app/web), already installed with mcp
+uvicorn                   # serves the web chat, already installed with mcp
 
 # Round 1 (uncomment when your part needs it)
 llama-index
