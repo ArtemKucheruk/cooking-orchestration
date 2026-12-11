@@ -36,7 +36,7 @@ Everything returns **fake data** for now. Each part swaps its fake for the real 
 - `app/agent/` → LangGraph router and nodes, `agent()`.
 - `app/evaluation/` → test questions, routing/retrieval checks, Ragas.
 - `app/ui/` → Streamlit page.
-- `app/web/` → web chat (Starlette + one HTML page): streams the agent's steps and answer, a jar shows what filled the context per answer.
+- `app/web/` → web chat (Starlette + one HTML page): streams the agent's steps and answer, a jar shows what filled the context per answer, follow-up questions are rewritten from the last 3 turns, and a pantry panel edits your pantry and kitchen (saved to `data/*.local.csv`, not in git; the MCP tools read them).
 - `data/recipes/` → one `<id>.md` per recipe, see `_template.md`.
 - `data/eval/questions.jsonl` → test questions, labelled by recipe id + section.
 - `docs/handovers/` → one note per part after round 1.

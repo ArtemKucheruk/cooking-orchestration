@@ -9,6 +9,7 @@ in app/agent/graph.py, so the answers are the ones the eval scores; the Streamli
 
 import json
 import os
+import re
 import threading
 import time
 from collections import deque
@@ -21,6 +22,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from app.agent import graph
+from app.mcp_server import tools
 from app.web import context
 
 STATIC = Path(__file__).parent / "static"
@@ -35,6 +37,7 @@ EXAMPLES = [
     ("The pilau is for 6 people. How much rice and beef do I need for 2?", "recipe + tool"),
     ("How many grams is 3 cups of flour?", "tool"),
     ("What can I cook with what I have in my pantry?", "recipe + pantry"),
+    ("Do I have enough at home to make chapati?", "recipe + pantry"),
 ]
 
 # The start screen's example jar: a real answer recorded on 10 Dec (the pilau question above),
@@ -49,6 +52,39 @@ def minute_used(now: float | None = None) -> int:
     while _spent and now - _spent[0][0] > MINUTE:
         _spent.popleft()
     return sum(t for _, t in _spent)
+
+
+# Follow-up questions ("and for 2 people without beef?"): the agent answers each question alone, so before
+# it runs, one small LLM call rewrites the last message into a question that stands alone, using the last
+# few turns. Only when there are earlier turns; the page shows the rewritten question.
+REWRITE_PROMPT = """You turn the last message of a cooking chat into one question that stands alone.
+Use the earlier messages only to fill in what the last message leaves out: which dish, how many people,
+what to leave out or replace. Keep the user's own words and intent where you can and never answer the question: "I don't have X"
+becomes "without X", not "what can I use instead of X" unless they ask for a replacement.
+If the last message already stands alone, or is small talk, return it unchanged.
+Reply with the question only, on one line."""
+HISTORY_TURNS = 3       # the last 3 question/answer pairs
+HISTORY_ANSWER = 400    # characters of each earlier answer
+
+
+def history_text(history: list) -> str:
+    lines = []
+    for turn in (history or [])[-HISTORY_TURNS:]:
+        if isinstance(turn, dict) and str(turn.get("q", "")).strip():
+            lines.append(f"User: {str(turn['q']).strip()[:1000]}")
+            if str(turn.get("a", "")).strip():
+                lines.append(f"Assistant: {str(turn['a']).strip()[:HISTORY_ANSWER]}")
+    return "\n".join(lines)
+
+
+def rewrite(question: str, history: str) -> tuple[str, dict]:
+    """The question as it stands alone, and the token usage of that call."""
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    msg = graph.llm().invoke([SystemMessage(REWRITE_PROMPT),
+                              HumanMessage(f"Earlier messages:\n{history}\n\nLast message: {question}")])
+    text = " ".join(str(msg.content).split()).strip().strip('"')
+    return (text[:1000] or question), (msg.usage_metadata or {})
 
 
 def sse(event: str, data) -> str:
@@ -69,11 +105,20 @@ def step_summary(node: str, update: dict) -> dict:
     return out
 
 
-def run_question(question: str):
+def run_question(question: str, history: list | None = None):
     """Stream one question through the agent graph as server-sent events."""
     with _one_at_a_time:
         start = time.perf_counter()
-        state: dict = {"question": question, "start": start}
+        asked, earlier, usage = question, history_text(history), []
+        try:
+            if earlier:
+                question, used = rewrite(asked, earlier)
+                usage.append(used)
+                yield sse("step", {"node": "rewrite", "question": question})
+        except Exception as e:
+            yield sse("error", f"{type(e).__name__}: {e}")
+            return
+        state: dict = {"question": question, "start": start, "usage": list(usage)}
         try:
             for mode, payload in graph.graph.stream(state, stream_mode=["updates", "messages"]):
                 if mode == "messages":
@@ -90,6 +135,7 @@ def run_question(question: str):
             yield sse("error", f"{type(e).__name__}: {e}")
             return
         result = {
+            "question": question, "asked": asked,
             "answer": state.get("answer", ""),
             "route": state.get("route"),
             "chunks": state.get("chunks", []),
@@ -104,15 +150,18 @@ def run_question(question: str):
         }
         tel = result["telemetry"]
         _spent.append((time.time(), tel["prompt_tokens"] + tel["completion_tokens"]))
-        yield sse("done", {**result, "parts": context.split(result, question),
-                           "peek": context.peek(result, question), "minute_used": minute_used()})
+        rw = {"prompt": REWRITE_PROMPT, "history": earlier, "question": asked} if earlier else None
+        yield sse("done", {**result, "parts": context.split(result, question, rw),
+                           "peek": context.peek(result, question, rw), "minute_used": minute_used()})
 
 
 async def ask(request: Request):
-    question = str((await request.json()).get("question", "")).strip()[:1000]
+    body = await request.json()
+    question = str(body.get("question", "")).strip()[:1000]
     if not question:
         return JSONResponse({"error": "empty question"}, status_code=400)
-    return StreamingResponse(run_question(question), media_type="text/event-stream",
+    history = body.get("history") if isinstance(body.get("history"), list) else []
+    return StreamingResponse(run_question(question, history), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
@@ -132,6 +181,53 @@ async def info(request: Request):
     })
 
 
+# --- the pantry panel: the user's own pantry and kitchen (tools.save_*; the MCP tools read them on every call)
+
+def recipe_ingredients() -> list[str]:
+    """Ingredient names our recipes use, as suggestions when adding to the pantry (so check_pantry matches)."""
+    used: dict[str, int] = {}  # name -> how many recipes use it, so the common ones are suggested first
+    for path in sorted((tools.DATA_DIR / "recipes").glob("*.md")):
+        if path.name.startswith("_"):
+            continue
+        names = set()
+        for line in path.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^-\s*[^|]*\|\s*([^|]+?)\s*(\||$)", line)
+            if m:
+                names.add(" ".join(m.group(1).lower().split()))
+        for name in names:
+            used[name] = used.get(name, 0) + 1
+    return sorted(used, key=lambda n: (-used[n], n))
+
+
+def pantry_state() -> dict:
+    return {
+        "items": tools.get_pantry(), "units": tools.pantry_units(), "is_demo": not (tools.DATA_DIR / "pantry.local.csv").exists()
+        and not (tools.DATA_DIR / "kitchen.local.csv").exists(),
+        "kitchen": tools.get_kitchen(), "equipment": tools.equipment_names(), "suggestions": recipe_ingredients(),
+    }
+
+
+async def pantry_get(request: Request):
+    return JSONResponse(pantry_state())
+
+
+async def pantry_put(request: Request):
+    body = await request.json()
+    try:
+        if "items" in body:
+            tools.save_pantry(body["items"] if isinstance(body["items"], list) else [])
+        if "kitchen" in body:
+            tools.save_kitchen(body["kitchen"] if isinstance(body["kitchen"], list) else [])
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return JSONResponse(pantry_state())
+
+
+async def pantry_reset(request: Request):
+    tools.reset_user_data()
+    return JSONResponse(pantry_state())
+
+
 async def index(request: Request):
     return FileResponse(STATIC / "index.html")
 
@@ -140,6 +236,9 @@ app = Starlette(routes=[
     Route("/", index),
     Route("/api/info", info),
     Route("/api/ask", ask, methods=["POST"]),
+    Route("/api/pantry", pantry_get),
+    Route("/api/pantry", pantry_put, methods=["PUT"]),
+    Route("/api/pantry/reset", pantry_reset, methods=["POST"]),
     Mount("/static", StaticFiles(directory=STATIC), name="static"),
 ])
 

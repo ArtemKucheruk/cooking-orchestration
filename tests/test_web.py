@@ -61,7 +61,7 @@ def test_info(client):
     assert info["cap"] == context.CAP == 8000
     assert [p["key"] for p in info["parts"]] == ["system", "history", "chunks", "tool", "question", "answer"]
     assert info["pantry"][0]["name"] == "egg"
-    assert info["minute_used"] == 0 and len(info["examples"]) == 5
+    assert info["minute_used"] == 0 and len(info["examples"]) == len(server.EXAMPLES) == 6
 
 
 def test_page_and_static(client):
@@ -103,3 +103,90 @@ def test_minute_window_forgets_old_answers():
     assert server.minute_used(now=155.0) == 1200
     assert server.minute_used(now=200.0) == 700
     server._spent.clear()
+
+
+# --- the pantry panel (writes go to *.local.csv in a temporary data folder) ---
+
+@pytest.fixture
+def data_dir(tmp_path, monkeypatch):
+    from app.mcp_server import tools
+    for name in ("pantry.csv", "kitchen.csv"):
+        (tmp_path / name).write_text((tools.DATA_DIR / name).read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "recipes").mkdir()
+    (tmp_path / "recipes" / "x.md").write_text("## Ingredients\n- 2 piece | beetroot | raw\n- 1 tsp | salt\n", encoding="utf-8")
+    monkeypatch.setattr(tools, "DATA_DIR", tmp_path)
+    return tmp_path
+
+
+@pytest.mark.user_files
+def test_pantry_edit_reset_cycle(client, data_dir):
+    from app.mcp_server import tools
+    start = client.get("/api/pantry").json()
+    assert start["is_demo"] and start["suggestions"] == ["beetroot", "salt"] and "oven" in start["equipment"]
+    items = start["items"] + [{"name": " Basmati  Rice ", "amount": "500", "unit": "gram"},
+                              {"name": "egg", "amount": 2, "unit": "piece"}]
+    after = client.put("/api/pantry", json={"items": items}).json()
+    rice = next(i for i in after["items"] if i["name"] == "basmati rice")
+    assert rice == {"amount": 500.0, "unit": "g", "name": "basmati rice"}      # cleaned, "gram" -> "g"
+    assert next(i for i in after["items"] if i["name"] == "egg")["amount"] == 6  # 4 demo eggs + 2, one row
+    assert not after["is_demo"] and (data_dir / "pantry.local.csv").exists()
+    assert tools.get_pantry() == after["items"]                                # what the MCP tools read
+    assert tools.check_pantry([{"name": "basmati rice", "amount": 300, "unit": "g"}])["items"][0]["status"] == "enough"
+    kit = client.put("/api/pantry", json={"kitchen": ["hob", "pot", "oven"]}).json()["kitchen"]
+    assert kit == ["hob", "saucepan", "oven"]                                  # "pot" is the saucepan
+    reset = client.post("/api/pantry/reset").json()
+    assert reset["is_demo"] and reset["items"] == start["items"] and not (data_dir / "pantry.local.csv").exists()
+
+
+@pytest.mark.parametrize("item, message", [
+    ({"name": "egg", "amount": "lots", "unit": "piece"}, "must be a number"),
+    ({"name": "egg", "amount": -1, "unit": "piece"}, ""),
+    ({"name": "egg", "amount": 2, "unit": "bucket"}, "Unknown unit"),
+    ({"name": "", "amount": 2, "unit": "g"}, "needs a name"),
+])
+@pytest.mark.user_files
+def test_bad_pantry_rows_are_refused_and_nothing_is_written(client, data_dir, item, message):
+    res = client.put("/api/pantry", json={"items": [item]})
+    assert res.status_code == 400 and message in res.json()["error"]
+    assert not (data_dir / "pantry.local.csv").exists()
+
+
+@pytest.mark.user_files
+def test_unknown_equipment_is_refused(client, data_dir):
+    res = client.put("/api/pantry", json={"kitchen": ["teleporter"]})
+    assert res.status_code == 400 and "not in our equipment table" in res.json()["error"]
+
+
+# --- follow-up questions ---
+
+def test_follow_up_is_rewritten_before_the_agent_and_counted(client, monkeypatch):
+    seen = {}
+
+    class Graph(FakeGraph):
+        def stream(self, state, stream_mode):
+            seen.update(question=state["question"], usage=list(state["usage"]))
+            yield from super().stream(state, stream_mode)
+
+    monkeypatch.setattr(server.graph, "graph", Graph())
+    monkeypatch.setattr(server, "rewrite", lambda q, h: ("Pilau for 2 without beef?", {"input_tokens": 300, "output_tokens": 20}))
+    history = [{"q": "Pilau recipe?", "a": "Spiced beef pilau ..."}]
+    evs = events(client.post("/api/ask", json={"question": "and without beef?", "history": history}).text)
+    assert evs[0] == ("step", {"node": "rewrite", "question": "Pilau for 2 without beef?"})
+    assert seen["question"] == "Pilau for 2 without beef?"
+    done = evs[-1][1]
+    assert done["asked"] == "and without beef?" and done["question"] == "Pilau for 2 without beef?"
+    assert done["telemetry"]["prompt_tokens"] == 3500 and done["telemetry"]["completion_tokens"] == 150
+    assert done["parts"]["history"] > 0 and sum(v for k, v in done["parts"].items() if k != "answer") == 3500
+
+
+def test_no_history_means_no_rewrite_call(client, monkeypatch):
+    monkeypatch.setattr(server.graph, "graph", FakeGraph())
+    monkeypatch.setattr(server, "rewrite", lambda q, h: pytest.fail("rewrite must not run without history"))
+    done = events(client.post("/api/ask", json={"question": "Pilau for 2?", "history": []}).text)[-1][1]
+    assert done["parts"]["history"] == 0 and done["asked"] == done["question"]
+
+
+def test_history_text_keeps_the_last_three_turns_and_cuts_long_answers():
+    turns = [{"q": f"q{i}", "a": "x" * 1000} for i in range(5)]
+    text = server.history_text(turns)
+    assert "q1" not in text and text.startswith("User: q2") and text.count("x") == 3 * server.HISTORY_ANSWER

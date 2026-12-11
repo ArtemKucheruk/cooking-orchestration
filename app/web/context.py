@@ -74,10 +74,15 @@ def pantry_line(call: dict) -> str:
     return "[Pantry: what the user has at home] " + (graph.pantry_text(items) or "could not be read")
 
 
-def sent_chars(result: dict, question: str) -> dict[str, int]:
-    """Characters per part over every LLM call the agent made for this answer (the question goes into each)."""
+def sent_chars(result: dict, question: str, rewrite: dict | None = None) -> dict[str, int]:
+    """Characters per part over every LLM call the agent made for this answer (the question goes into each).
+    rewrite: the web chat's follow-up step ({prompt, history, question}) when it ran before the agent."""
     q = len(question)
     chars = dict.fromkeys(PROMPT_PARTS, 0)
+    if rewrite:  # the only call that sends earlier messages
+        chars["system"] += len(rewrite["prompt"])
+        chars["history"] += len(rewrite["history"]) + len("Earlier messages:\n\n\nLast message: ")
+        chars["question"] += len(rewrite["question"])
     # router: its prompt plus the strict JSON schema of its output
     chars["system"] += len(graph.ROUTER_PROMPT) + len(router_schema_json())
     chars["question"] += q
@@ -97,16 +102,16 @@ def sent_chars(result: dict, question: str) -> dict[str, int]:
             if call["name"] == graph.PANTRY_URI:
                 chars["tool"] += len(pantry_line(call))
     chars["question"] += q
-    return chars  # history stays 0: the agent sends no earlier messages, each question stands alone
+    return chars  # without the rewrite step history stays 0: the agent itself sends no earlier messages
 
 
-def split(result: dict, question: str) -> dict[str, int] | None:
+def split(result: dict, question: str, rewrite: dict | None = None) -> dict[str, int] | None:
     """Tokens per part. Prompt parts ≈ (characters scaled to the real prompt_tokens), answer = the real output
     tokens of all LLM calls. None when the split can't be known: no telemetry, or a route we don't know."""
     tel = telemetry(result)
     if tel is None or result.get("route") not in ("rag", "tool", "chat"):
         return None
-    chars = sent_chars(result, question)
+    chars = sent_chars(result, question, rewrite)
     total_chars = sum(chars.values())
     exact = {k: tel["prompt_tokens"] * v / total_chars for k, v in chars.items()}
     parts = {k: int(v) for k, v in exact.items()}
@@ -117,9 +122,10 @@ def split(result: dict, question: str) -> dict[str, int] | None:
     return parts
 
 
-def peek(result: dict, question: str) -> dict[str, str]:
+def peek(result: dict, question: str, rewrite: dict | None = None) -> dict[str, str]:
     """The real text behind each part, for the jar's context preview."""
-    system = [f"Router step\n{graph.ROUTER_PROMPT}\n+ the router's JSON output schema"]
+    system = [f"Follow-up step\n{rewrite['prompt']}"] if rewrite else []
+    system += [f"Router step\n{graph.ROUTER_PROMPT}\n+ the router's JSON output schema"]
     if tool_step_ran(result):
         system.append(f"Tool step\n{graph.TOOL_PROMPT}\n+ the MCP tool list")
     system.append(f"Answer step\n{graph.CHAT_PROMPT if result['route'] == 'chat' else graph.ANSWER_PROMPT}")
@@ -129,10 +135,11 @@ def peek(result: dict, question: str) -> dict[str, str]:
              for c in result["tool_calls"]]
     return {
         "system": "\n\n".join(system),
-        "history": "0 tokens: the agent sends no earlier messages, each question stands alone.",
+        "history": (f"Sent once, to the follow-up step that rewrote your message:\n{rewrite['history']}" if rewrite
+                    else "0 tokens: nothing earlier in this chat, so no follow-up step."),
         "chunks": "\n\n".join(chunks) or "(no recipe search for this question)",
         "tool": "\n\n".join(tools) or "(no MCP tool call for this question)",
-        "question": question,
+        "question": (f"You wrote: {rewrite['question']}\nThe agent got: {question}" if rewrite else question),
         "answer": "The real output tokens of every LLM call for this question: the router, the tool choice "
                   "(if any) and the answer, reasoning included. The answer text:\n\n" + result["answer"],
     }

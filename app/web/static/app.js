@@ -11,7 +11,7 @@ let peekKey = null;         // which part's real text is open under the legend
 let busy = false;
 
 const SHORT = { system: 'system', history: 'history', chunks: 'chunks', tool: 'tool', question: 'question', answer: 'output' };
-const STEP_NAMES = { router: 'router', pantry: 'pantry', retrieve: 'recipe search', tool: 'MCP tool', answer: 'answer' };
+const STEP_NAMES = { rewrite: 'follow-up', router: 'router', pantry: 'pantry', retrieve: 'recipe search', check: 'allergen check', tool: 'MCP tool', answer: 'answer' };
 
 // ---------- the jar ----------
 function total(parts) { return Object.values(parts).reduce((a, b) => a + b, 0); }
@@ -73,7 +73,7 @@ function drawStats(parts, turn, prev) {
   $('#leg').innerHTML = INFO.parts.map(p => {
     const v = parts ? parts[p.key] || 0 : null;
     const val = v === null ? '' : (p.key === 'answer' ? fmt(v) : '≈ ' + fmt(v));
-    const label = p.key === 'history' ? 'earlier chat: not sent' : p.key === 'answer' ? 'model output' : p.label;
+    const label = p.key === 'history' ? (v ? 'earlier messages' : 'earlier chat: not sent') : p.key === 'answer' ? 'model output' : p.label;
     return `<button data-k="${p.key}" class="${peekKey === p.key ? 'on' : ''}" ${turn && parts ? '' : 'disabled'}><i style="background:${p.color}"></i>${esc(label)}<em>${val}</em></button>`;
   }).join('') + (turn && parts && peekKey ? `<div class="peek">${esc(turn.result.peek?.[peekKey] || '')}</div>` : '');
   if (parts) {
@@ -176,6 +176,7 @@ function stepLine(turn) {
   if (turn.parts || turn.error) return '';
   const done = turn.steps.map(s => {
     let t = STEP_NAMES[s.node] || s.node;
+    if (s.node === 'rewrite') return '';
     if (s.node === 'router' && s.route) t += `: ${s.route}`;
     if (s.node === 'retrieve' && s.chunks) t += `: ${s.chunks.map(c => c.title).join(', ') || 'nothing found'}`;
     if (s.node === 'tool' && s.calls) t += `: ${s.calls.map(c => c.name).join(', ') || 'none'}`;
@@ -187,7 +188,10 @@ function stepLine(turn) {
 
 function turnHTML(turn, i) {
   const r = turn.result;
-  let html = `<article class="turn" data-i="${i}"><h2 class="q">${esc(turn.q)}</h2>${stepLine(turn)}`;
+  let html = `<article class="turn" data-i="${i}"><h2 class="q">${esc(turn.q)}</h2>`;
+  if (turn.standalone && turn.standalone.toLowerCase() !== turn.q.toLowerCase())
+    html += `<div class="as">understood as: <i>${esc(turn.standalone)}</i></div>`;
+  html += stepLine(turn);
   if (turn.error) return html + `<div class="a err">Something went wrong: ${esc(turn.error)}</div></article>`;
   html += `<div class="a${r ? '' : ' cursor'}">${md(turn.answer)}</div>`;
   if (!r) return html + '</article>';
@@ -239,11 +243,13 @@ async function ask(q) {
   q = q.trim();
   if (!q || busy) return;
   busy = true; document.querySelectorAll('[data-ask]').forEach(f => f.classList.add('busy'));
-  const turn = { q, steps: [], answer: '', result: null, parts: null, error: null, open: false };
+  // the last answered turns go along, so the server can turn a follow-up ("and for 2?") into a full question
+  const history = turns.filter(t => t.result).slice(-3).map(t => ({ q: t.q, a: t.answer.slice(0, 400) }));
+  const turn = { q, steps: [], answer: '', result: null, parts: null, error: null, open: false, standalone: null };
   turns.push(turn); shown = turns.length - 1; peekKey = null;
   drawChat(); drawJar(); scrollDown();
   try {
-    const res = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) });
+    const res = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, history }) });
     if (!res.ok) throw new Error(`the server said ${res.status}`);
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = '';
@@ -255,7 +261,7 @@ async function ask(q) {
       while ((cut = buf.indexOf('\n\n')) >= 0) {
         const block = buf.slice(0, cut); buf = buf.slice(cut + 2);
         const ev = (block.match(/^event: (.*)$/m) || [])[1], data = JSON.parse((block.match(/^data: (.*)$/m) || [])[1] || 'null');
-        if (ev === 'step') turn.steps.push(data);
+        if (ev === 'step') { turn.steps.push(data); if (data.node === 'rewrite') turn.standalone = data.question; }
         else if (ev === 'token') turn.answer += data;
         else if (ev === 'error') turn.error = data;
         else if (ev === 'done') { turn.result = data; turn.answer = data.answer; turn.parts = data.parts; INFO.minute_used = data.minute_used; }
@@ -268,14 +274,12 @@ async function ask(q) {
   }
   busy = false; document.querySelectorAll('[data-ask]').forEach(f => f.classList.remove('busy'));
   drawChat(); drawJar(); scrollDown();
-  $('#chat input').focus();
+  if (!drawerOpen()) $('#chat input').focus();
 }
 
 // ---------- menu ----------
 function drawMenu() {
-  const pantry = INFO.pantry.length ? `<ul>${INFO.pantry.map(i => `<li>${esc(`${i.amount} ${i.unit === 'piece' ? '' : i.unit + ' '}${i.name}`)}</li>`).join('')}</ul>` : '<p>The pantry could not be read.</p>';
-  $('#menu').innerHTML = `<h4>Your pantry</h4><p>What the agent may use for "what can I cook" questions. It comes from the MCP server's pantry resource (demo data).</p>${pantry}
-    <h4>The jar</h4><p>One answer measured against the free tier's ${fmt(INFO.cap)} tokens a minute. Totals are Groq's real numbers; the split per part is estimated. Earlier messages are not sent: each question stands alone.</p>
+  $('#menu').innerHTML = `<h4>The jar</h4><p>One answer measured against the free tier's ${fmt(INFO.cap)} tokens a minute. Totals are Groq's real numbers; the split per part is estimated. The agent answers each question alone; for a follow-up, one small extra call first rewrites it into a full question from the last three turns (the "earlier messages" layer).</p>
     <h4>Model</h4><p><code>${esc(INFO.model)}</code> on Groq, one model for every step. MCP server: abroad-pantry.</p>`;
 }
 
@@ -295,9 +299,111 @@ document.addEventListener('click', e => {
     else turns[i].open = !turns[i].open;
     return drawChat();
   }
+  const t = e.target.closest('[data-try]'); if (t) { closeDrawer(); return ask(t.dataset.try); }
+  if (e.target.closest('#open-pantry, #athome, [data-open-pantry]')) { $('#menu').hidden = true; return openDrawer(); }
+  if (e.target.closest('#close-pantry, #scrim')) return closeDrawer();
+  if (e.target.closest('#reset')) return resetPantry();
+  const sg = e.target.closest('.sugg button'); if (sg) { $('#add-name').value = sg.dataset.n; drawSuggestions(); return $('#add-amount').focus(); }
+  const rm = e.target.closest('.item .rm'); if (rm) { PANTRY.items.splice(+rm.dataset.i, 1); return savePantry({ items: PANTRY.items }); }
+  const kb = e.target.closest('.kit button'); if (kb) {
+    const k = new Set(PANTRY.kitchen); k.has(kb.dataset.k) ? k.delete(kb.dataset.k) : k.add(kb.dataset.k);
+    return savePantry({ kitchen: PANTRY.equipment.filter(x => k.has(x)) });
+  }
   if (e.target.closest('#new')) { if (busy) return; turns = []; shown = -1; peekKey = null; drawChat(); drawJar(); $('#hero input').focus(); return; }
   if (e.target.closest('#more')) { const m = $('#menu'); m.hidden = !m.hidden; $('#more').setAttribute('aria-expanded', String(!m.hidden)); return; }
   if (!e.target.closest('#menu')) $('#menu').hidden = true;
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && drawerOpen()) closeDrawer(); });
+
+// ---------- the pantry drawer: the user's own pantry and kitchen, read by the MCP tools on every call ----------
+let PANTRY = null, justAdded = null;
+const drawerOpen = () => $('#drawer').classList.contains('open');
+const qty = (a, u) => `${+(+a).toFixed(2)}${u === 'piece' ? '' : ' ' + u}`;
+
+function openDrawer() {
+  $('#drawer').classList.add('open'); $('#drawer').setAttribute('aria-hidden', 'false'); $('#scrim').hidden = false;
+  setTimeout(() => $('#add-name').focus(), 250);
+}
+function closeDrawer() {
+  $('#drawer').classList.remove('open'); $('#drawer').setAttribute('aria-hidden', 'true'); $('#scrim').hidden = true;
+}
+
+async function loadPantry() {
+  PANTRY = await (await fetch('/api/pantry')).json();
+  $('#add-unit').innerHTML = PANTRY.units.map(u => `<option>${esc(u)}</option>`).join('');
+  drawPantry();
+}
+
+async function savePantry(change, added) {
+  try {
+    const res = await fetch('/api/pantry', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });
+    const data = await res.json();
+    if (!res.ok) { hint(data.error, true); return false; }
+    PANTRY = data; justAdded = added || null;
+    drawPantry();
+    const sv = $('#saved'); sv.textContent = 'saved · used from your next question'; sv.style.opacity = 1;
+    clearTimeout(savePantry.t); savePantry.t = setTimeout(() => sv.style.opacity = 0, 2600);
+    return true;
+  } catch (e) { hint('Could not save: ' + (e.message || e), true); return false; }
+}
+
+async function resetPantry() {
+  PANTRY = await (await fetch('/api/pantry/reset', { method: 'POST' })).json();
+  justAdded = null; drawPantry(); hint('Back to the demo pantry and kitchen.');
+}
+
+function hint(text, err) { const h = $('#add-hint'); h.textContent = text || ''; h.classList.toggle('err', !!err); }
+
+function drawSuggestions() {
+  const have = new Set(PANTRY.items.map(i => i.name.toLowerCase())), typed = $('#add-name').value.trim().toLowerCase();
+  const pick = PANTRY.suggestions.filter(n => n !== 'water' && !have.has(n) && n !== typed && (!typed || n.includes(typed))).slice(0, typed ? 8 : 10);
+  $('#sugg').innerHTML = pick.map(n => `<button type="button" data-n="${esc(n)}">${esc(n)}</button>`).join('');
+}
+
+function drawPantry() {
+  const items = PANTRY.items;
+  $('#pantry-count').textContent = items.length;
+  $('#list-title').textContent = items.length ? `At home · ${items.length} item${items.length === 1 ? '' : 's'}` : 'At home';
+  $('#items').innerHTML = items.length ? items.map((it, i) => `<div class="item${justAdded && justAdded === it.name.toLowerCase() ? ' new' : ''}">
+      <span class="nm" title="${esc(it.name)}">${esc(it.name)}</span>
+      <input data-i="${i}" value="${+(+it.amount).toFixed(2)}" inputmode="decimal" aria-label="Amount of ${esc(it.name)}">
+      <select data-i="${i}" aria-label="Unit of ${esc(it.name)}">${PANTRY.units.map(u => `<option${u === it.unit ? ' selected' : ''}>${esc(u)}</option>`).join('')}</select>
+      <button class="rm" data-i="${i}" aria-label="Remove ${esc(it.name)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>`).join('') : '<div class="none">Nothing yet. Add what is in your fridge and cupboards.</div>';
+  const kit = new Set(PANTRY.kitchen);
+  $('#kit').innerHTML = PANTRY.equipment.map(k => `<button type="button" data-k="${esc(k)}" class="${kit.has(k) ? 'on' : ''}" aria-pressed="${kit.has(k)}">${esc(k)}</button>`).join('');
+  const arrow = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17L17 7M9 7h8v8"/></svg>';
+  $('#try').innerHTML = ['What can I cook with what I have in my pantry?', 'Do I have enough at home to make chapati?', 'Do I have the kitchen equipment for banitsa?']
+    .map(q => `<button type="button" data-try="${esc(q)}">${arrow}${esc(q)}</button>`).join('');
+  $('#source').textContent = PANTRY.is_demo ? 'Demo data from the repo' : 'Your own pantry, saved on this computer';
+  drawSuggestions();
+  const names = items.map(i => i.name);
+  $('#athome').hidden = false;
+  $('#athome').innerHTML = names.length ? `At home: <b>${esc(names.slice(0, 5).join(', '))}</b>${names.length > 5 ? ` and ${names.length - 5} more` : ''}<u>Edit pantry</u>`
+    : `Your pantry is empty.<u>Add what you have</u>`;
+}
+
+$('#add-name').addEventListener('input', drawSuggestions);
+$('#add-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#add-name').value.trim(), raw = $('#add-amount').value.trim().replace(',', '.'), unit = $('#add-unit').value;
+  if (!name) { hint('Type an ingredient first.', true); return $('#add-name').focus(); }
+  const amount = raw === '' ? 1 : Number(raw);
+  if (!(amount > 0)) { hint('The amount must be a number above 0.', true); return $('#add-amount').focus(); }
+  if (await savePantry({ items: [...PANTRY.items, { name, amount, unit }] }, name.toLowerCase())) {
+    hint(`Added ${qty(amount, unit)} ${name}.`);
+    $('#add-name').value = ''; $('#add-amount').value = ''; drawSuggestions(); $('#add-name').focus();
+  }
+});
+$('#items').addEventListener('change', e => {
+  const i = +e.target.dataset.i, it = { ...PANTRY.items[i] };
+  if (e.target.tagName === 'INPUT') {
+    const v = Number(e.target.value.replace(',', '.'));
+    if (!(v > 0)) { hint('The amount must be a number above 0. To take something out, use ×.', true); return drawPantry(); }
+    it.amount = v;
+  } else it.unit = e.target.value;
+  const items = PANTRY.items.slice(); items[i] = it;
+  savePantry({ items });
 });
 addEventListener('resize', () => INFO && drawJar());
 
@@ -311,5 +417,6 @@ setInterval(refreshMinute, 10000);
   INFO = await (await fetch('/api/info')).json();
   $('#examples').innerHTML = INFO.examples.map(x => `<button data-q="${esc(x.q)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 17L17 7M9 7h8v8"/></svg><span class="q">${esc(x.q)}</span><span class="path ${x.path.includes('tool') ? 'tool' : ''}" title="the path this question is expected to take">${esc(x.path)}</span></button>`).join('');
   drawMenu(); drawChat(); drawJar();
+  loadPantry();
   $('#hero input').focus();
 })();

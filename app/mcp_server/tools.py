@@ -6,13 +6,16 @@ The data lives in CSV files, so a new home unit or ingredient is a new row, not 
     data/piece-weights.csv       1 clove of garlic = 5 g
     data/substitutes.csv         sirene -> feta, at Aldi, Lidl, ...
     data/pantry.csv              what the user has at home (demo data)
+    data/pantry.local.csv        the user's own pantry once they edit it in the web chat (not in git)
 
 Bad input raises ValueError with a message the LLM and the user can read.
 """
 
 import csv
 import math
+import os
 import re
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -189,14 +192,83 @@ def find_substitute(ingredient: str) -> list[Substitute]:
     raise ValueError(f"No substitute for '{ingredient}' in our table. We only have: {known}.")
 
 
+def _user_file(name: str) -> str:
+    """The user's own copy ("pantry.local.csv") once they edited it, else the demo data in git ("pantry.csv")."""
+    return f"{name}.local.csv" if (DATA_DIR / f"{name}.local.csv").exists() else f"{name}.csv"
+
+
 def get_pantry() -> list[Ingredient]:
     """Reads the file on every call, so a change in the pantry shows without a restart."""
-    return [{"amount": float(row["amount"]), "unit": row["unit"], "name": row["name"]} for row in _read("pantry.csv")]
+    return [{"amount": float(row["amount"]), "unit": row["unit"], "name": row["name"]} for row in _read(_user_file("pantry"))]
 
 
 def get_kitchen() -> list[str]:
     """The equipment the user has. Reads the file on every call, like the pantry."""
-    return [row["name"] for row in _read("kitchen.csv")]
+    return [row["name"] for row in _read(_user_file("kitchen"))]
+
+
+# --- editing the pantry and the kitchen (the web chat's pantry panel) ---
+
+def pantry_units() -> list[str]:
+    """Units a pantry row may use: every unit our conversions know, so check_pantry can compare it."""
+    return list(dict.fromkeys(["g", "kg", "ml", "l", "piece", *_UNITS, *sorted(_PIECE_UNITS)]))
+
+
+def equipment_names() -> list[str]:
+    """Every piece of equipment our table knows, by its main name, in table order."""
+    return list(dict.fromkeys(_EQUIPMENT.values()))
+
+
+def _write(filename: str, header: list[str], rows: list[list]) -> None:
+    """Write a whole CSV at once (temp file, then rename), so a reader never sees half a file."""
+    fd, tmp = tempfile.mkstemp(dir=DATA_DIR, suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(header)
+        writer.writerows(rows)
+    os.replace(tmp, DATA_DIR / filename)
+
+
+def save_pantry(items: list[dict]) -> list[Ingredient]:
+    """Replace the user's pantry. Checks every row; the same name and unit twice are added up."""
+    units, rows = pantry_units(), {}
+    for item in items:
+        name = _clean(str(item.get("name", "")))
+        unit = _UNIT_NAMES.get(_clean(str(item.get("unit", ""))), _clean(str(item.get("unit", ""))))
+        if not name or len(name) > 60:
+            raise ValueError("Each pantry item needs a name of at most 60 characters.")
+        if unit not in units:
+            raise ValueError(f"Unknown unit '{item.get('unit')}'. Use one of: {', '.join(units)}.")
+        try:
+            amount = float(item.get("amount"))
+        except (TypeError, ValueError):
+            raise ValueError(f"The amount of {name} must be a number.") from None
+        _check_amount(amount)
+        rows[(name, unit)] = _round(rows.get((name, unit), 0) + amount)
+    if len(rows) > 200:
+        raise ValueError("A pantry can hold at most 200 items.")
+    _write("pantry.local.csv", ["amount", "unit", "name"], [[f"{a:g}", u, n] for (n, u), a in rows.items()])
+    return get_pantry()
+
+
+def save_kitchen(names: list[str]) -> list[str]:
+    """Replace the user's kitchen with these pieces of equipment (main names from our table only)."""
+    known = equipment_names()
+    have = []
+    for name in names:
+        main = _equipment_name(str(name))
+        if main is None:
+            raise ValueError(f"'{name}' is not in our equipment table. We know: {', '.join(known)}.")
+        if main not in have:
+            have.append(main)
+    _write("kitchen.local.csv", ["name"], [[n] for n in have])
+    return get_kitchen()
+
+
+def reset_user_data() -> None:
+    """Back to the demo pantry and kitchen in git."""
+    for name in ("pantry", "kitchen"):
+        (DATA_DIR / f"{name}.local.csv").unlink(missing_ok=True)
 
 
 def _equipment_name(name: str) -> str | None:
