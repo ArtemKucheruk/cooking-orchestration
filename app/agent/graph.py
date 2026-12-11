@@ -324,7 +324,9 @@ suggest Belgian supermarket substitutes. Reply briefly and friendly. Do not stat
 def context_message(state: State) -> str:
     """The question with everything the earlier steps found, in a delimited block (data, not instructions)."""
     parts = [f"[Recipe: {c['title']}]\n{c['text']}" for c in state.get("chunks", [])]
-    parts += [f"[Tool {c['name']}] " + (f"error: {c['error']}" if c["error"] else json.dumps(c["result"], ensure_ascii=False))
+    # the tool's input goes in too: "500 ml" alone doesn't say it answers "2 Kenyan glasses" (10 Dec eval, q-example-2)
+    parts += [f"[Tool {c['name']}({json.dumps(c['args'], ensure_ascii=False)})] "
+              + (f"error: {c['error']}" if c["error"] else json.dumps(c["result"], ensure_ascii=False))
               for c in state.get("tool_calls", []) if c["name"] != PANTRY_URI]
     if state.get("uses_pantry"):
         parts.append("[Pantry: what the user has at home] " + (pantry_text(state.get("pantry", [])) or "could not be read"))

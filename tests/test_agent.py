@@ -124,6 +124,14 @@ def test_the_router_can_only_send_eu14_allergen_names():
     assert "tree nuts" in allowed and "peanuts" in allowed and "nuts" not in allowed
 
 
+def test_null_allergens_are_allowed_and_read_as_none_asked():
+    # Groq rejected the router's call when the model sent null here (10 Dec eval, rya-q2)
+    assert {"type": "null"} in g.RouterOut.model_json_schema()["properties"]["exclude_allergens"]["anyOf"]
+    r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, dish_names=[],
+                    vegetarian=True, vegan=True, max_total_min=30, exclude_allergens=None)
+    assert r.exclude_allergens == [] and g.filters_from(r) == {"vegetarian": True, "vegan": True, "max_total_min": 30}
+
+
 def test_only_asked_filters_are_passed_on():
     r = g.RouterOut(route="rag", needs_tool=False, several_dishes=True, uses_pantry=False, dish_names=[],
                     vegetarian=None, vegan=True, max_total_min=30, exclude_allergens=["tree nuts", "peanuts", "tree nuts"])
@@ -272,6 +280,14 @@ def test_chat_skips_retrieval_and_tools(fake):
     llm = install(route="chat")
     r = g.agent("Thanks, that was great!")
     assert r["route"] == "chat" and not retrieved and r["tool_calls"] == [] and "specs" not in llm.seen
+
+
+def test_tool_results_go_in_with_their_input():
+    # without the input, "500 ml" didn't answer "2 Kenyan glasses of milk" for the model (10 Dec eval, q-example-2)
+    call = {"name": "convert_units", "args": {"amount": 2, "from_unit": "kenyan glass", "to_unit": "ml"},
+            "result": {"amount": 500.0, "unit": "ml"}, "error": None}
+    message = g.context_message({"question": "Convert 2 Kenyan glasses of milk to ml", "chunks": [], "tool_calls": [call]})
+    assert '[Tool convert_units({"amount": 2, "from_unit": "kenyan glass", "to_unit": "ml"})] {"amount": 500.0, "unit": "ml"}' in message
 
 
 def test_recipe_text_goes_in_as_delimited_data():
