@@ -298,7 +298,17 @@ async def index(request: Request):
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
 
-deck = [Route("/chat", index), Mount("/", StaticFiles(directory=DECK_DIR, html=True), name="deck")] \
+class FreshPages(StaticFiles):
+    """Static files, but browsers ask again for the HTML page each time, so a new deck shows without a hard refresh."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        if response.media_type == "text/html":
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+deck = [Route("/chat", index), Mount("/", FreshPages(directory=DECK_DIR, html=True), name="deck")] \
     if DECK_DIR and Path(DECK_DIR).is_dir() else [Route("/", index)]
 
 app = Starlette(routes=[
