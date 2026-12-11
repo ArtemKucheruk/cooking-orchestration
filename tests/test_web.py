@@ -214,3 +214,24 @@ def test_daily_cap_stops_questions(client, monkeypatch):
     monkeypatch.setattr(server, "_day", {"date": server.time.strftime("%Y-%m-%d"), "tokens": 1000})
     evs = events(client.post("/api/ask", json={"question": "Pilau?"}).text)
     assert evs == [("error", "The demo used today's free model budget. Try again tomorrow.")]
+
+
+# --- follow the presenter ---
+
+def test_only_the_presenter_moves_the_deck(client, monkeypatch):
+    monkeypatch.setattr(server, "DECK_KEY", "k3y")
+    monkeypatch.setattr(server, "_deck", {"id": None, "step": 0, "seq": 0})
+    assert client.post("/api/deck", json={"key": "wrong", "id": "title", "step": 0}).status_code == 403
+    assert client.post("/api/deck", json={"key": "k3y", "id": "<script>", "step": 0}).status_code == 400
+    assert client.post("/api/deck", json={"key": "k3y", "id": "chunking", "step": 2}).json() == {"watching": 0}
+    assert server._deck == {"id": "chunking", "step": 2, "seq": 1}
+
+
+def test_no_deck_key_means_nobody_presents(client, monkeypatch):
+    monkeypatch.setattr(server, "DECK_KEY", "")
+    assert client.post("/api/deck", json={"key": "", "id": "title", "step": 0}).status_code == 403
+
+
+def test_a_broken_body_is_a_400_not_a_crash(client, monkeypatch):
+    monkeypatch.setattr(server, "DECK_KEY", "k3y")
+    assert client.post("/api/deck", content=b'{"key":"k3y","step":}', headers={"Content-Type": "application/json"}).status_code == 400

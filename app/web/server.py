@@ -5,12 +5,15 @@ Run:  python -m app.web.server      then open http://localhost:8502  (WEB_PORT c
 Hosted (nlp.danylopatiuk.com, see Dockerfile): PUBLIC=1 gives every visitor their own pantry (a cookie names
 their folder under USER_DATA), questions wait in line for the one Groq key, and DAILY_TOKENS stops the page
 before the free tier's day runs out. DECK_DIR serves the presentation at / and moves the chat to /chat.
+Follow-along: the presenter's browser (it knows DECK_KEY) posts its slide to /api/deck; everyone else's deck
+listens on /api/deck/events and moves with it until the live chat frame, from where they are free.
 
 The page streams each answer: the agent's steps as they finish (router, pantry, recipe search, tool, answer),
 then the answer text token by token, then the totals. It uses the same compiled LangGraph graph as agent()
 in app/agent/graph.py, so the answers are the ones the eval scores; the Streamlit page (app/ui) still works.
 """
 
+import asyncio
 import json
 import os
 import re
@@ -41,6 +44,9 @@ DAILY_TOKENS = int(os.getenv("DAILY_TOKENS", "0"))  # 0 = no daily cap
 ROOM = 4000            # tokens a question needs free in the minute window before it starts (most use 1.5-3.6K)
 QUEUE_WAIT = 150       # seconds a question waits in line before it gives up
 _day: dict = {"date": "", "tokens": 0}
+DECK_KEY = os.getenv("DECK_KEY", "")  # the presenter's key; empty = nobody can move the others' slides
+_deck: dict = {"id": None, "step": 0, "seq": 0}  # where the presenter is; seq goes up on every move
+_watchers = {"n": 0}
 
 # Example questions on the start screen, each with the path it should take (rag / tool / chat).
 EXAMPLES = [
@@ -294,6 +300,41 @@ async def pantry_reset(request: Request):
     return with_cookie(JSONResponse(pantry_state(folder)), new)
 
 
+# --- follow the presenter: one browser moves, the others' decks follow until the live chat ---
+
+async def deck_move(request: Request):
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "bad position"}, status_code=400)
+    if not DECK_KEY or not secrets.compare_digest(str(body.get("key", "")), DECK_KEY):
+        return JSONResponse({"error": "not the presenter"}, status_code=403)
+    frame, step = str(body.get("id", "")), body.get("step")
+    if not re.fullmatch(r"[a-z0-9-]{1,40}", frame) or not isinstance(step, int) or not 0 <= step <= 50:
+        return JSONResponse({"error": "bad position"}, status_code=400)
+    _deck.update(id=frame, step=step, seq=_deck["seq"] + 1)
+    return JSONResponse({"watching": _watchers["n"]})
+
+
+async def deck_events(request: Request):
+    async def stream():
+        _watchers["n"] += 1
+        seen, quiet = -1, time.time()
+        try:
+            while not await request.is_disconnected():
+                if _deck["seq"] != seen:
+                    seen, quiet = _deck["seq"], time.time()
+                    yield sse("pos", {"id": _deck["id"], "step": _deck["step"]})
+                elif time.time() - quiet > 15:  # keeps the connection open through Cloudflare
+                    quiet = time.time()
+                    yield ": ping\n\n"
+                await asyncio.sleep(0.2)
+        finally:
+            _watchers["n"] -= 1
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 async def index(request: Request):
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -318,6 +359,8 @@ app = Starlette(routes=[
     Route("/api/pantry", pantry_get),
     Route("/api/pantry", pantry_put, methods=["PUT"]),
     Route("/api/pantry/reset", pantry_reset, methods=["POST"]),
+    Route("/api/deck", deck_move, methods=["POST"]),
+    Route("/api/deck/events", deck_events),
     Mount("/static", StaticFiles(directory=STATIC), name="static"),
     deck[-1],
 ])
